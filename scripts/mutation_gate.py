@@ -306,6 +306,56 @@ def control(directory, workers, env):
         raise ValueError('mutation controls failed: kills and a known survivor must both be observed')
 
 
+def record(result, evidence):
+    """Write the floors, expression evidence and documented table; an existing
+    floor is never lowered."""
+    if BASELINE.exists():
+        # A package measured for the first time records its first floor.
+        previous = json.loads(BASELINE.read_text())['packages']
+        check({name: score for name, score in result['packages'].items() if name in previous}, previous)
+    BASELINE.write_text(json.dumps(result, indent=2)+'\n')
+    EVIDENCE.write_text(json.dumps(evidence, indent=2)+'\n')
+    document_baseline(result['packages'], write=True)
+
+
+def evidence_from(directory):
+    """Rebuild the floors and evidence of a complete run from its
+    mutation-results directory, such as the heavy workflow's artifact.
+
+    A run on a host under memory pressure can report kills that are not
+    reproducible: gremlins v0.6.0 counts any go test exit status 1 as killed,
+    including a test process the kernel ended. Floors recorded from such a run
+    are above what a clean runner measures. Recording from the hosted runner's
+    artifact makes the floor the gate's own measurement. Every expression must
+    still be at an operator in the current source, so an artifact from other
+    source is rejected."""
+    summary = json.loads((directory/'summary.json').read_text(encoding='utf-8'))
+    if summary.get('tool') != TOOL or summary.get('timeout_coefficient') != TIMEOUT_COEFFICIENT:
+        raise ValueError('mutation results were made by another tool or timeout coefficient')
+
+    def report(name):
+        return json.loads((directory/name).read_text(encoding='utf-8'))['files']
+
+    files = report('root.json')
+    for package in PACKAGES:
+        files += [dict(file, file_name=package+'/'+file['file_name']) for file in report(package.replace('/', '-')+'.json')]
+    for adapter in ADAPTERS:
+        path = directory/(adapter.replace('/', '-')+'.json')
+        if path.exists():
+            files += [dict(file, file_name=adapter+'/'+file['file_name']) for file in report(path.name)]
+    files += [dict(file, file_name=COMMAND+'/'+file['file_name']) for file in report('command.json')]
+    for file in files:
+        source = (ROOT/file['file_name']).read_bytes()
+        for mutant in file['mutations']:
+            mutate_source(source, mutant)
+    evidence = {'tool': TOOL, 'files': files, 'source_sha256': {file['file_name']: hashlib.sha256((ROOT/file['file_name']).read_bytes()).hexdigest() for file in files}}
+    scores = package_scores(evidence)
+    if scores != summary['packages']:
+        raise ValueError('mutation results disagree with their summary')
+    result = {'tool': TOOL, 'workers': summary['workers'], 'gomaxprocs': summary['gomaxprocs'], 'timeout_coefficient': TIMEOUT_COEFFICIENT, 'packages': scores}
+    return result, evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workers', type=int, default=2)
@@ -314,6 +364,7 @@ def main():
     parser.add_argument('--record', action='store_true')
     parser.add_argument('--control-only', action='store_true')
     parser.add_argument('--check-evidence', action='store_true')
+    parser.add_argument('--record-from', type=Path, metavar='DIR', help='record the floors of a complete run from its mutation-results directory, such as the heavy workflow artifact, instead of measuring')
     parser.add_argument('--diff', metavar='REF', help='mutate only lines changed since REF and list survivors; floors are not checked')
     parser.add_argument('--packages', metavar='LIST', help='measure only these packages, such as internal/detect,., and check their floors; cannot record')
     args = parser.parse_args()
@@ -326,6 +377,10 @@ def main():
     wanted = set(selected or ('.', *PACKAGES, COMMAND, *ADAPTERS))
     if args.check_evidence:
         check_recorded_evidence()
+        return
+    if args.record_from:
+        record(*evidence_from(args.record_from))
+        print('Recorded mutation floors from '+str(args.record_from)+'.')
         return
     if not 1 <= args.workers <= 8 or not 1 <= args.test_cpu <= 2:
         parser.error('use at most eight mutation workers and two CPUs per test')
@@ -397,13 +452,7 @@ def main():
     result = {'tool': TOOL, 'workers': args.workers, 'gomaxprocs': args.test_cpu, 'timeout_coefficient': TIMEOUT_COEFFICIENT, 'packages': scores}
     (output/'summary.json').write_text(json.dumps(result, indent=2)+'\n')
     if args.record:
-        if BASELINE.exists():
-            # A package measured for the first time records its first floor.
-            previous = json.loads(BASELINE.read_text())['packages']
-            check({name: score for name, score in scores.items() if name in previous}, previous)
-        BASELINE.write_text(json.dumps(result, indent=2)+'\n')
-        EVIDENCE.write_text(json.dumps(evidence, indent=2)+'\n')
-        document_baseline(scores, write=True)
+        record(result, evidence)
     else:
         check(scores, json.loads(BASELINE.read_text())['packages'], selected)
     print('EMBARGO_MUTATION_SUMMARY '+json.dumps(result))
