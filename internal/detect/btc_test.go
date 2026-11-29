@@ -360,3 +360,49 @@ const (
 	// BTCAddressBech32m identifies witness versions 1–16 using Bech32m.
 	BTCAddressBech32m BTCAddressType = "bech32m"
 )
+
+func TestMatchBech32Prefix(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		at    int
+		want  bool
+	}{
+		{"lowercase prefix at the end of input matches", "bc1", 0, true},
+		{"uppercase prefix after text matches", "x BC1", 2, true},
+		{"two bytes before the end are too short", "bc", 0, false},
+		{"prefix without the separator digit does not match", "bcq", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := matchBech32Prefix([]byte(tc.input), tc.at); got != tc.want {
+				t.Errorf("matchBech32Prefix(%q, %d) = %v, want %v", tc.input, tc.at, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidBech32WitnessPairsVersionWithVariant(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		version  int
+		checksum int
+		want     bool
+	}{
+		{"version 0 with bech32 is accepted", 0, bech32ChecksumConst, true},
+		{"version 0 with bech32m is rejected", 0, bech32mChecksumConst, false},
+		{"version 1 with bech32m is accepted", 1, bech32mChecksumConst, true},
+		{"version 1 with bech32 is rejected", 1, bech32ChecksumConst, false},
+		{"version 16 with bech32m is accepted", 16, bech32mChecksumConst, true},
+		{"version 17 with bech32m is rejected", 17, bech32mChecksumConst, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := validBech32Witness(tc.version, tc.checksum); got != tc.want {
+				t.Errorf("validBech32Witness(%d, %#x) = %v, want %v", tc.version, tc.checksum, got, tc.want)
+			}
+		})
+	}
+}

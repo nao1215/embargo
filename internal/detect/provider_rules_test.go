@@ -261,3 +261,75 @@ func TestServiceTokensJoinedByADot(t *testing.T) {
 		t.Fatalf("Scan(%q) = %q, want both tokens", text, got)
 	}
 }
+
+func TestLayoutClassEdges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		class byte
+		b     byte
+		want  bool
+	}{
+		{"Flutterwave class accepts h", 'f', 'h', true},
+		{"Flutterwave class accepts upper-case H", 'f', 'H', true},
+		{"Flutterwave class rejects i", 'f', 'i', false},
+		{"base64 class with underscore accepts =", 's', '=', true},
+		{"base64 class with underscore accepts _", 's', '_', true},
+		{"base64 class with underscore rejects !", 's', '!', false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := layoutClass(tc.class)(tc.b); got != tc.want {
+				t.Errorf("layoutClass(%q)(%q) = %v, want %v", tc.class, tc.b, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseLayoutSmallestValues(t *testing.T) {
+	t.Parallel()
+	rule, err := parseLayout(providerLayout{prefix: "x_", layout: "a4-4 =1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule.pad != 1 || len(rule.segments) != 1 || rule.segments[0].min != 4 || rule.segments[0].max != 4 {
+		t.Fatalf("parseLayout = %+v, want one a4 segment and one padding byte", rule)
+	}
+}
+
+func TestProviderRuleBodyEnd(t *testing.T) {
+	t.Parallel()
+	// A four-letter run and a layout that allows one padding byte.
+	const run, padded = "wxyz", "a4 =1"
+	for _, tc := range []struct {
+		name    string
+		layout  string
+		body    string
+		wantEnd int
+		wantOK  bool
+	}{
+		{"fixed run at the end of input matches", "a4", run, 4, true},
+		{"fixed run before a longer run of its class is rejected", "a4", run + "e", 0, false},
+		{"fixed run before a plus matches without padding", "a4", run + "+", 4, true},
+		{"fixed run cannot lend its class bytes to the next segment", "a4 n2", run + "12", 0, false},
+		{"fixed run followed by the next segment class matches", "l4 n2", run + "12", 6, true},
+		{"padded rule at the end of input matches without padding", padded, run, 4, true},
+		{"padded rule takes one padding byte", padded, run + "=", 5, true},
+		{"padded rule rejects a second padding byte", padded, run + "==", 0, false},
+		{"padded rule rejects a base64 byte after padding", padded, run + "=+", 0, false},
+		{"dotted rule stops before a final dot", "a4 ~", run + ".", 4, true},
+		{"dotted rule takes a routing part", "a4 ~", run + ".01", 7, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rule, err := parseLayout(providerLayout{prefix: "x_", layout: tc.layout})
+			if err != nil {
+				t.Fatal(err)
+			}
+			end, ok := rule.bodyEnd([]byte(tc.body), 0)
+			if ok != tc.wantOK || (ok && end != tc.wantEnd) {
+				t.Errorf("bodyEnd(%q) with %q = %d, %v, want %d, %v", tc.body, tc.layout, end, ok, tc.wantEnd, tc.wantOK)
+			}
+		})
+	}
+}

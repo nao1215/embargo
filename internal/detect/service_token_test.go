@@ -262,3 +262,58 @@ func TestPresentLayoutsFollowsTheLayoutOrder(t *testing.T) {
 		t.Errorf("a line without markers = %b", got)
 	}
 }
+
+// TestServiceTokenLayoutsAfterAnOffset calls each layout at a start position
+// past the beginning of the input, so lengths are measured from that start.
+func TestServiceTokenLayoutsAfterAnOffset(t *testing.T) {
+	t.Parallel()
+	alnum := func(n int) string { return synthetic(alnumAlphabet, n) }
+	hex := synthetic(lowerHexAlphabet, 32)
+	// #nosec G101 -- These synthetic layouts are detection fixtures, not credentials.
+	for _, tc := range []struct {
+		name   string
+		layout func([]byte, int) (int, bool)
+		prefix string
+		token  string
+		want   bool
+	}{
+		{"Entra secret after text is accepted", azureClientSecretEnd, "secret ", "abc8Q~" + alnum(31), true},
+		{"Entra secret with a symbol in its head is rejected", azureClientSecretEnd, "secret ", "a!b8Q~" + alnum(31), false},
+		{"Telegram token with a ten-digit ID after text is accepted", telegramBotTokenEnd, "bot token ", "1234567890:A" + alnum(34), true},
+		{"Telegram token with a four-digit ID after text is rejected", telegramBotTokenEnd, "bot token ", "1234:A" + alnum(34), false},
+		{"Mailchimp key after text is accepted", mailchimpKeyEnd, "apikey ", hex + "-us18", true},
+		{"Mailchimp key with a letter data center is rejected", mailchimpKeyEnd, "apikey ", hex + "-usab", false},
+		{"Facebook token with a fifteen-digit ID after text is accepted", facebookAppTokenEnd, "access token ", "123456789012345|" + alnum(27), true},
+		{"Facebook token with a fourteen-digit ID after text is rejected", facebookAppTokenEnd, "access token ", "12345678901234|" + alnum(27), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			data := []byte(tc.prefix + tc.token)
+			end, ok := tc.layout(data, len(tc.prefix))
+			if ok != tc.want || (ok && end != len(data)) {
+				t.Errorf("layout(%q, %d) = %d, %v, want %d, %v", data, len(tc.prefix), end, ok, len(data), tc.want)
+			}
+		})
+	}
+}
+
+func TestServiceTokenURLsCutAtTheEndOfInput(t *testing.T) {
+	t.Parallel()
+	hex := synthetic(lowerHexAlphabet, 32)
+	for _, tc := range []struct {
+		name string
+		span func([]byte, int) (int, int, bool)
+		text string
+	}{
+		{"Teams URL ending inside its host is rejected", teamsWebhookSpan, "https://contoso"},
+		{"Sentry DSN ending after its key is rejected", sentryDSNSpan, "https://" + hex},
+		{"Sentry DSN ending inside its host is rejected", sentryDSNSpan, "https://" + hex + "@o1.ingest.sentry.io"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, _, ok := tc.span([]byte(tc.text), 0); ok {
+				t.Errorf("span(%q) accepted", tc.text)
+			}
+		})
+	}
+}

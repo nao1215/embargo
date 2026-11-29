@@ -348,3 +348,24 @@ func TestIBANScanMatchesEveryStartReference(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateIBANMod97CheckDigitEdges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		iban string
+		want bool
+	}{
+		{"check digits 02 are the smallest valid pair", "DE02370400441000000087", true},
+		{"check digits 01 are never issued", "DE01370400441000000087", false},
+		{"five characters with a valid remainder are accepted", "AA481", true},
+		{"four characters are too short", "AA48", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := validateIBANMod97([]byte(tc.iban)); got != tc.want {
+				t.Errorf("validateIBANMod97(%q) = %v, want %v", tc.iban, got, tc.want)
+			}
+		})
+	}
+}

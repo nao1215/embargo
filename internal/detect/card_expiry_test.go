@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -313,6 +314,25 @@ func TestOverlapsReportedDateEdges(t *testing.T) {
 			t.Parallel()
 			if got := overlapsReportedDate(tc.used, tc.start, tc.end); got != tc.want {
 				t.Errorf("overlapsReportedDate(%v, %d, %d) = %v, want %v", tc.used, tc.start, tc.end, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCardExpiryAfterKeywordRadius(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  int
+	}{
+		{"date ending fifty bytes after the keyword is found", "exp" + strings.Repeat(" ", 45) + "12/30", 1},
+		{"date ending fifty-one bytes after the keyword is outside the radius", "exp" + strings.Repeat(" ", 46) + "12/30", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := NewCardExpiry().Scan([]byte(tc.input)); len(got) != tc.want {
+				t.Errorf("Scan(%q) = %+v, want %d findings", tc.input, got, tc.want)
 			}
 		})
 	}

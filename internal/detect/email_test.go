@@ -454,3 +454,29 @@ func TestEmailFullWidthAddress(t *testing.T) {
 		t.Errorf("address without a TLD found %+v", findings)
 	}
 }
+
+func TestEmailSpansAroundDelimiters(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		match string
+		count int
+	}{
+		{"address right after a rejected at sign is found", "a@b@example.com", "b@example.com", 1},
+		{"git address ending in a colon at the end of input is an address", "git@example.com:", "git@example.com", 1},
+		{"git address before a colon and a space is an address", "git@example.com: done", "git@example.com", 1},
+		{"git address before a colon and a path is an SCP remote", "git@example.com:org/repo", "", 0},
+		{"user name after a one-letter scheme is URL userinfo", "s://u@example.com", "", 0},
+		{"password after a space-separated word is an address", "x://a b:pw@example.com", "pw@example.com", 1},
+		{"encoded separator digits before the local part are excluded", "%20ab@example.com", "ab@example.com", 1},
+		{"local part of only encoded separator digits is rejected", "%20@example.com", "", 0},
+		{"domain of only dots is rejected", "a@...", "", 0},
+		{"domain of only hyphens is rejected", "a@--", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertScanMatch(t, NewEmail(), tc.input, tc.count, tc.match)
+		})
+	}
+}

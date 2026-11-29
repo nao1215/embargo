@@ -345,3 +345,35 @@ func TestCanaryFileInput(t *testing.T) {
 }
 
 const injectedMarker = "[REDACTED]"
+
+func TestCanaryUnescapedJSONInsideARecord(t *testing.T) {
+	t.Parallel()
+	// Inside a record, the unescaped JSON string is followed by more JSON,
+	// not by the closing quote and newline of a bare encoded value.
+	for _, raw := range []string{"prefix-\x01<&\n-suffix", "prefix-\x02<\xff-suffix"} {
+		var encoded bytes.Buffer
+		encoder := json.NewEncoder(&encoded)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(map[string]any{"msg": raw, "n": 1}); err != nil {
+			t.Fatal(err)
+		}
+		if !containsCanary(encoded.Bytes(), representations([]byte(raw))) {
+			t.Fatalf("unescaped JSON representation missed in %q", encoded.Bytes())
+		}
+	}
+}
+
+func TestCanaryBase64DiffersInTheFirstSymbol(t *testing.T) {
+	t.Parallel()
+	canary := []byte("opaque-canary-0123456789")
+	// Flipping the top bit of the first byte changes only the first base64
+	// symbol of the aligned encoding; the rest of the value is not the canary.
+	other := append([]byte(nil), canary...)
+	other[0] ^= 0x80
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		data := []byte(encoding.EncodeToString(other))
+		if containsCanary(data, representations(canary)) {
+			t.Errorf("%q was reported as the canary", data)
+		}
+	}
+}

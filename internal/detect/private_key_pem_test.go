@@ -154,3 +154,22 @@ func TestPEMFrameSpanProperty(t *testing.T) {
 		}
 	}
 }
+
+func TestPEMHeaderEndsAfterItsCloser(t *testing.T) {
+	t.Parallel()
+	header := pemHeader("RSA")
+	label, end := PEMHeader([]byte(header+"\nbody"), 0)
+	if want := "RSA PRIVATE" + " KEY"; string(label) != want || end != len(header) {
+		t.Errorf("PEMHeader = %q %d, want %q %d", label, end, want, len(header))
+	}
+}
+
+func TestPEMFooterAtTheSearchStart(t *testing.T) {
+	t.Parallel()
+	label := "RSA PRIVATE" + " KEY"
+	footer := "-----END " + label + "-----"
+	end, complete := PEMFooter([]byte(footer+" tail"), 0, []byte(label))
+	if end != len(footer) || !complete {
+		t.Errorf("PEMFooter = %d %v, want %d true", end, complete, len(footer))
+	}
+}

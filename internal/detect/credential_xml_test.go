@@ -38,3 +38,25 @@ func TestXMLElementCredentialsKeepNonValues(t *testing.T) {
 		}
 	}
 }
+
+func TestXMLElementCredentialsElementSequences(t *testing.T) {
+	t.Parallel()
+	scanner := &Credential{}
+	for _, tc := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{"an element right after a credential element is also checked", `<password>opaque12</password><token>opaque34</token>`, `<password>********</password><token>********</token>`},
+		{"a namespace prefix is removed before the key check", `<ns:token>opaque12</ns:token>`, `<ns:token>********</ns:token>`},
+		{"blank content between the tags is not a value", `<password>   </password>`, `<password>   </password>`},
+		{"an opening tag name that reaches the input end is not a tag", `x <password`, `x <password`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := maskCredentialFindings(tc.text, scanner.xmlElementCredentials([]byte(tc.text))); got != tc.want {
+				t.Errorf("xmlElementCredentials(%q) masked to %q, want %q", tc.text, got, tc.want)
+			}
+		})
+	}
+}

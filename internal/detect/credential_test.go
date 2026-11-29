@@ -274,3 +274,52 @@ func TestCredentialKeyName(t *testing.T) {
 		t.Errorf("name = %q, want dbpass", name)
 	}
 }
+
+func TestCredentialScanSpansAreUniqueAndOrdered(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  [][2]int
+	}{
+		{"a value found again after quote decoding is reported once", `password=opaque12 note=\"x\"`, [][2]int{{9, 17}}},
+		{"an enclosing value sorts before the URL password inside it", "password=https://user:pw@example.com/x", [][2]int{{9, 38}, {22, 24}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := (&Credential{}).Scan([]byte(tc.input))
+			spans := make([][2]int, 0, len(got))
+			for _, f := range got {
+				spans = append(spans, [2]int{f.Start, f.End})
+			}
+			if fmt.Sprint(spans) != fmt.Sprint(tc.want) {
+				t.Errorf("Scan(%q) spans = %v, want %v", tc.input, spans, tc.want)
+			}
+		})
+	}
+}
+
+func TestCredentialScanViewKeepsNormalizedValuesBesideRawValues(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want [][2]int
+	}{
+		{"a decoded assignment that encloses a raw URL password is kept", "password%3Dhttps://user:pw@example.com", [][2]int{{11, 38}, {24, 26}}},
+		{"a decoded value that ends with a raw value is kept", "token%3D password=abc", [][2]int{{9, 21}, {18, 21}}},
+		{"a decoded value that ends where a raw value starts is kept", "token%3D password=%3Babc", [][2]int{{9, 18}, {18, 24}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := ScanView(&Credential{}, NewView([]byte(tc.raw)))
+			spans := make([][2]int, 0, len(got))
+			for _, f := range got {
+				spans = append(spans, [2]int{f.Start, f.End})
+			}
+			if fmt.Sprint(spans) != fmt.Sprint(tc.want) {
+				t.Errorf("ScanView(%q) spans = %v, want %v", tc.raw, spans, tc.want)
+			}
+		})
+	}
+}

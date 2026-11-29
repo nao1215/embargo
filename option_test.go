@@ -92,3 +92,23 @@ func TestWithMoreKindsCopiesAndRejectsUnknownKinds(t *testing.T) {
 	}()
 	embargo.WithMoreKinds("mynumbr")
 }
+
+// scoredDetector reports the whole input with its confidence.
+type scoredDetector float64
+
+func (d scoredDetector) Scan(data []byte) []embargo.Finding {
+	return []embargo.Finding{{Kind: "scored", Start: 0, End: len(data), Confidence: float64(d)}}
+}
+
+func TestConfidenceBoundsAreInclusive(t *testing.T) {
+	t.Parallel()
+	for _, score := range []float64{0, 1} {
+		t.Run("a threshold and a finding at the bound are accepted", func(t *testing.T) {
+			t.Parallel()
+			scanner := embargo.NewScanner(embargo.WithKinds(), embargo.WithMinConfidence(score), embargo.WithDetector(scoredDetector(score)))
+			if got := scanner.ScanString("opaque"); len(got) != 1 || got[0].Confidence != score {
+				t.Fatalf("findings at confidence %v = %v", score, got)
+			}
+		})
+	}
+}

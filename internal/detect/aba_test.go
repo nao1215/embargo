@@ -333,3 +333,23 @@ func TestABARoutingIdentifierLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestABATrailingDotAndTruncatedEscape(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		match string
+		count int
+	}{
+		{"routing number before a final dot is detected", "routing 021000021.", "021000021", 1},
+		{"routing number before a dot and a letter is detected", "routing 021000021.x", "021000021", 1},
+		{"routing number before a dot and a digit is a decimal component", "routing 021000021.5", "", 0},
+		{"routing number before a truncated percent escape is detected", "routing 021000021 %2", "021000021", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertScanMatch(t, NewABARouting(), tc.input, tc.count, tc.match)
+		})
+	}
+}

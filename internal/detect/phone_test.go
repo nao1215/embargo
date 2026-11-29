@@ -107,3 +107,75 @@ func TestPhoneCountryCodesArePrefixFree(t *testing.T) {
 		t.Fatalf("only %d calling codes", len(codes))
 	}
 }
+
+func TestPhoneLengthAndGroupLimits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		match string
+	}{
+		{"fifteen digits including the country code are a number", "+1 23456789012345", "+1 23456789012345"},
+		{"sixteen digits including the country code are rejected", "+1 234567890123456", ""},
+		{"ten unseparated digits are a number", "+4420794609", "+4420794609"},
+		{"nine unseparated digits are rejected", "+442079460", ""},
+		{"four-digit parenthesized group is a number", "+44 (1234) 567890", "+44 (1234) 567890"},
+		{"five-digit parenthesized group is rejected", "+44 (12345) 67890", ""},
+		{"empty parentheses are rejected", "+44 () 2079460958", ""},
+		{"unclosed parenthesis at the end of input is rejected", "+1 (202", ""},
+		{"trailing hyphen before a letter does not continue the number", "+44 20 7946 0123-x", "+44 20 7946 0123"},
+		{"trailing slash before a digit continues the number", "+44 20 7946 0123/1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// An empty match means the input holds no number.
+			count := 0
+			if tc.match != "" {
+				count = 1
+			}
+			assertScanMatch(t, NewPhone(), tc.input, count, tc.match)
+		})
+	}
+}
+
+func TestPhoneGroupParenthesizedDigits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		input     string
+		wantGroup string
+		wantNext  int
+		wantTrunk bool
+	}{
+		{"parenthesized zero is the trunk prefix", " (0)20", "0", 4, true},
+		{"parenthesized area code is a group", " (202)", "202", 6, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			next, digits, trunk, ok := phoneGroup([]byte(tc.input), 1)
+			if !ok || next != tc.wantNext || string(digits) != tc.wantGroup || trunk != tc.wantTrunk {
+				t.Errorf("phoneGroup(%q, 1) = %d, %q, %v, %v, want %d, %q, %v, true", tc.input, next, digits, trunk, ok, tc.wantNext, tc.wantGroup, tc.wantTrunk)
+			}
+		})
+	}
+}
+
+func TestPhoneCountryCodeAtTheEndOfInput(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  int
+	}{
+		{"two-digit code ending the input is read", "+44", 2},
+		{"unassigned digit ending the input is no code", "+4", 0},
+		{"three-digit code is read", "+852 1234", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := NewPhone().countryCode([]byte(tc.input), 1); got != tc.want {
+				t.Errorf("countryCode(%q, 1) = %d, want %d", tc.input, got, tc.want)
+			}
+		})
+	}
+}

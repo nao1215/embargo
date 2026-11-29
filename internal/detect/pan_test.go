@@ -657,3 +657,58 @@ func TestPANTwoCardsOrACardAndANumber(t *testing.T) {
 		}
 	}
 }
+
+func TestIdentifyBrandFromFourDigits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		prefix string
+		want   CardBrand
+	}{
+		{"three digits are too short for a brand", "411", ""},
+		{"four digits starting with 4 are Visa", "4111", BrandVisa},
+		{"2221 is the first Mastercard 2-series prefix", "2221", BrandMastercard},
+		{"3528 is the first JCB prefix", "3528", BrandJCB},
+		{"6011 is Discover", "6011", BrandDiscover},
+		{"3005 is Diners Club", "3005", BrandDiners},
+		{"6449 is Discover", "6449", BrandDiscover},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := identifyBrand([]byte(tc.prefix)); got != tc.want {
+				t.Errorf("identifyBrand(%q) = %q, want %q", tc.prefix, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDottedCardDigitsFollowingBytes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		input   string
+		wantEnd int
+		wantOK  bool
+	}{
+		{"dotted card before a space and a digit ends at the card", "4111.1111.1111.1111 5", 19, true},
+		{"dotted card before a dot and a digit is a longer dotted run", "4111.1111.1111.1111.5", 0, false},
+		{"dotted card before another digit is a longer run", "4111.1111.1111.11115", 0, false},
+		{"dotted card before a final dot ends at the card", "4111.1111.1111.1111.", 19, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, end, ok := dottedCardDigits([]byte(tc.input), 0, nil)
+			if ok != tc.wantOK || (ok && end != tc.wantEnd) {
+				t.Errorf("dottedCardDigits(%q) = %d, %v, want %d, %v", tc.input, end, ok, tc.wantEnd, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestPANCandidateSkipsANonDigit(t *testing.T) {
+	t.Parallel()
+	data := []byte("card x4111111111111111")
+	if _, next, ok := NewPAN().candidate(data, data, nil, len("card ")); ok || next != len("card x") {
+		t.Errorf("candidate at a letter = %d, %v, want %d, false", next, ok, len("card x"))
+	}
+}

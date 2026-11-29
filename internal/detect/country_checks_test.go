@@ -52,3 +52,47 @@ func TestCountryMod11ResidueBelowTwoIsZero(t *testing.T) {
 		})
 	}
 }
+
+func TestCountryValueChecks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		valid func(string) bool
+		value string
+		want  bool
+	}{
+		{"NINO with an allowed prefix is accepted", validNINO, "AB123456C", true},
+		{"NINO with O as the second prefix letter is rejected", validNINO, "AO123456C", false},
+		{"NINO with a forbidden first letter is rejected", validNINO, "DB123456C", false},
+		{"NINO with a suffix after D is rejected", validNINO, "AB123456E", false},
+		{"NINO with a reserved prefix is rejected", validNINO, "BG123456A", false},
+		{"India PAN with a person holder letter is accepted", validIndiaPAN, "ATTPE9054P", true},
+		{"India PAN with an all-zero serial is rejected", validIndiaPAN, "ATTPE0000P", false},
+		{"India PAN with an unknown holder letter is rejected", validIndiaPAN, "ATTZE9054P", false},
+		{"numeric CNPJ with both check digits is accepted", validCNPJ, "40771605520366", true},
+		{"alphanumeric CNPJ with both check digits is accepted", validCNPJ, "12ABC34501DE35", true},
+		{"CNPJ with a wrong first check digit is rejected", validCNPJ, "40771605520376", false},
+		{"CNPJ with a wrong second check digit is rejected", validCNPJ, "40771605520367", false},
+		{"CNPJ of one repeated digit is rejected", validCNPJ, "00000000000000", false},
+		{"China resident ID with its check character is accepted", validChinaID, "510104199602017742", true},
+		{"China resident ID with a wrong check character is rejected", validChinaID, "510104199602017743", false},
+		{"China resident ID with an unknown region is rejected", validChinaID, "990104199602017742", false},
+		{"China resident ID with a zero sequence is rejected", validChinaID, "510104199602010002", false},
+		{"China resident ID with an impossible birth date is rejected", validChinaID, "510104199602307742", false},
+		{"calendar date is accepted", countryDate, "19960201", true},
+		{"day past the month end is rejected", countryDate, "19960230", false},
+		{"year zero is rejected", countryDate, "00000101", false},
+		{"RRN century digit 1 is a twentieth-century date", validRRNDate, "2203291", true},
+		{"RRN century digit 3 is a twenty-first-century date", validRRNDate, "2203293", true},
+		{"RRN century digit 9 is a nineteenth-century date", validRRNDate, "2203299", true},
+		{"RRN century digit 1 rejects February 29 of 1922", validRRNDate, "2202291", false},
+		{"RRN century digit 5 is rejected", validRRNDate, "2203295", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.valid(tc.value); got != tc.want {
+				t.Errorf("check(%q) = %v, want %v", tc.value, got, tc.want)
+			}
+		})
+	}
+}

@@ -894,3 +894,96 @@ func TestNamedValueFieldFoldsKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestMaskJSONExactSizeLimit(t *testing.T) {
+	t.Parallel()
+	named := `,"name":"password","value":"x"}`
+	// The marker string replaces the three-byte "x", adding nine bytes.
+	expanded := maxEventBytes - (len(`"[REDACTED]"`) - len(`"x"`))
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{
+			name:  "a 1 MiB document is copied unchanged",
+			input: `"` + strings.Repeat("x", maxEventBytes-2) + `"`,
+			want:  `"` + strings.Repeat("x", maxEventBytes-2) + `"`,
+		},
+		{
+			name:  "a named value whose marker makes the output exactly 1 MiB",
+			input: `{"pad":"` + strings.Repeat("x", expanded-len(`{"pad":""`)-len(named)) + `"` + named,
+			want:  `{"pad":"` + strings.Repeat("x", expanded-len(`{"pad":""`)-len(named)) + `","name":"password","value":"[REDACTED]"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := NewScanner(WithKinds()).MaskJSON([]byte(tc.input))
+			if err != nil || len(got) != maxEventBytes || string(got) != tc.want {
+				t.Fatalf("length=%d error=%v", len(got), err)
+			}
+		})
+	}
+}
+
+func TestMaskJSONCompactsWhitespace(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{name: "spaces around members", input: `{ "a" : 1 , "b" : "public" }`, want: `{"a":1,"b":"public"}`},
+		{name: "newlines and tabs in arrays", input: "[\n\t1,\n\t[ 2 ,\r\n3 ]\n]", want: `[1,[2,3]]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := NewScanner().MaskJSON([]byte(tc.input))
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("got %s err %v want %s", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestMaskJSONContextCancelledDuringTheLastString(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{`"public"`, `["public"]`, `{"note":"public"}`} {
+		t.Run(input, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			detector := &cancelingScan{cancel: cancel}
+			got, err := NewScanner(WithKinds(), WithDetector(detector)).MaskJSONContext(ctx, []byte(input))
+			if got != nil || !errors.Is(err, context.Canceled) || detector.calls != 1 {
+				t.Fatalf("got %q err %v calls %d; want no output after the canceling scan", got, err, detector.calls)
+			}
+		})
+	}
+}
+
+func TestMaskJSONDecodesLeadingEscapes(t *testing.T) {
+	t.Parallel()
+	// escapedPassword spells password with its first letter as a JSON
+	// backslash-u escape; undecoded, it is a public key.
+	const backslash = `\`
+	escapedPassword := backslash + "u0070assword"
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{name: "a string that starts with an escape is scanned decoded", input: `{"note":"\talice@example.com"}`, want: `{"note":"\t[REDACTED]"}`},
+		{name: "an object key that starts with an escape is matched decoded", input: `{"` + escapedPassword + `":"opaque"}`, want: `{"` + escapedPassword + `":"[REDACTED]"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			scanner := NewScanner(WithKinds(KindEmail))
+			// Warm the key cache with the undecoded spelling of the escaped key,
+			// so reading that lexeme without decoding would find a public key.
+			for range 2 {
+				if _, err := scanner.MaskJSON([]byte(`{"` + backslash + escapedPassword + `":1}`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := scanner.MaskJSON([]byte(tc.input))
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("got %s err %v want %s", got, err, tc.want)
+			}
+		})
+	}
+}

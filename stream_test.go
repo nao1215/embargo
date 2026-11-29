@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -315,5 +316,23 @@ func TestZeroScannerCarriesEncodedPEMState(t *testing.T) {
 		}
 	}); err != nil || seen != 3 {
 		t.Fatalf("zero scanner callbacks=%d error=%v", seen, err)
+	}
+}
+
+func TestPEMContinuationSkipsAnEmptyLine(t *testing.T) {
+	t.Parallel()
+	input := "-----BEGIN " + "PRIVATE KEY-----\n\nYWJjZGVm\n-----END PRIVATE KEY-----"
+	var lines []int
+	err := NewScanner(WithKinds(KindPrivateKeyPEM)).ScanLines(strings.NewReader(input), func(n int, _ []byte, findings []Finding) {
+		lines = append(lines, n)
+		for _, f := range findings {
+			if f.End <= f.Start {
+				t.Errorf("line %d has an empty finding %+v", n, f)
+			}
+		}
+	})
+	// The empty line has nothing to mask, so it gets no callback.
+	if err != nil || !slices.Equal(lines, []int{1, 3, 4}) {
+		t.Fatalf("callback lines = %v, error = %v; want [1 3 4]", lines, err)
 	}
 }

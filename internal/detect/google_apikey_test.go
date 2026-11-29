@@ -66,3 +66,23 @@ func TestGoogleAPIKeyDetector_Scan(t *testing.T) {
 		})
 	}
 }
+
+func TestGoogleAPIKeyPrefixTooCloseToTheEnd(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  int
+	}{
+		{"prefix with a short body after long text is rejected", strings.Repeat("x ", 20) + "AIzaSyFake0", 0},
+		{"prefix with four body bytes missing at the end is rejected", "AIza" + strings.Repeat("Fake0", 6) + "F", 0},
+		{"prefix with a full body after long text is a key", strings.Repeat("x ", 20) + "AIza" + strings.Repeat("Fake0", 7), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := NewGoogleAPIKey().Scan([]byte(tc.input)); len(got) != tc.want {
+				t.Errorf("Scan(%q) = %+v, want %d findings", tc.input, got, tc.want)
+			}
+		})
+	}
+}

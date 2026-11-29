@@ -40,16 +40,16 @@ The generator rejects incomplete mutation/fuzz runs and records source-log hashe
 <!-- mutation-baseline:start -->
 | Package | Score floor | Mutation coverage floor | Killed | Lived | Timed out | Uncovered |
 |---|---:|---:|---:|---:|---:|---:|
-| . | 91.38% | 99.83% | 535 | 52 | 16 | 1 |
+| . | 96.67% | 99.84% | 592 | 21 | 17 | 1 |
 | adapters/grpc | 100.00% | 100.00% | 5 | 0 | 0 | 0 |
 | adapters/logrus | 100.00% | 100.00% | 5 | 0 | 0 | 0 |
 | adapters/otel | 100.00% | 100.00% | 73 | 0 | 0 | 0 |
 | adapters/sentry | 100.00% | 72.73% | 8 | 0 | 0 | 3 |
-| cmd/embargo | 98.29% | 100.00% | 115 | 2 | 0 | 0 |
-| embargotest | 94.06% | 99.31% | 267 | 17 | 2 | 2 |
+| cmd/embargo | 98.86% | 100.00% | 334 | 4 | 13 | 0 |
+| embargotest | 95.80% | 99.31% | 272 | 12 | 2 | 2 |
 | internal/ascii | 100.00% | 100.00% | 63 | 0 | 0 | 0 |
-| internal/detect | 89.89% | 96.29% | 2686 | 307 | 44 | 117 |
-| internal/output | 89.87% | 100.00% | 68 | 8 | 3 | 0 |
+| internal/detect | 96.60% | 97.61% | 2995 | 107 | 49 | 77 |
+| internal/output | 91.14% | 100.00% | 70 | 7 | 2 | 0 |
 | internal/saferecord | 100.00% | 100.00% | 7 | 0 | 0 | 0 |
 <!-- mutation-baseline:end -->
 

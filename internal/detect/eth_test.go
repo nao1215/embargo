@@ -331,3 +331,28 @@ func TestKeccakFullRateVectors(t *testing.T) {
 		}
 	}
 }
+
+func TestKeccakFullRateVectorsOfDistinctBytes(t *testing.T) {
+	t.Parallel()
+	// Independently generated with golang.org/x/crypto/sha3.NewLegacyKeccak256
+	// over the bytes 0, 1, 2, ..., so every eight-byte lane of a block differs.
+	for _, tc := range []struct {
+		name string
+		want string
+		n    int
+	}{
+		{"one full block", "7ce759f1ab7f9ce437719970c26b0a66ff11fe3e38e17df89cf5d29c7d7f807e", 136},
+		{"one full block and a partial block", "bfb0aa97863e797943cf7c33bb7e880bb4543f3d2703c0923c6901c2af57b890", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			data := make([]byte, tc.n)
+			for i := range data {
+				data[i] = byte(i)
+			}
+			if got := keccak256Sum(data); hex.EncodeToString(got[:]) != tc.want {
+				t.Errorf("keccak256Sum(0..%d) = %x, want %s", tc.n-1, got, tc.want)
+			}
+		})
+	}
+}

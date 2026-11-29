@@ -110,3 +110,22 @@ func referenceURLPasswords(data []byte) []Finding {
 }
 
 func referenceURLDelimiter(b byte) bool { return strings.ContainsRune(" \t\r\n\"'<>", rune(b)) }
+
+func TestFormattedURLPasswordsFieldScan(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{"a User field at the input start does not stop the scan", "User:x {Scheme:https Opaque: User:alice:opaque12 Host:example.com}", "User:x {Scheme:https Opaque: User:alice:******** Host:example.com}"},
+		{"a User field that reaches the input end has no Host field", "{Scheme:https User:alice:opaque12", "{Scheme:https User:alice:opaque12"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := maskCredentialFindings(tc.text, formattedURLPasswords([]byte(tc.text))); got != tc.want {
+				t.Errorf("formattedURLPasswords(%q) masked to %q, want %q", tc.text, got, tc.want)
+			}
+		})
+	}
+}

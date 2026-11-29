@@ -825,3 +825,113 @@ func TestHTTPPanickingDiagnosticSinkPreservesExchange(t *testing.T) {
 		}
 	}
 }
+
+// largestScanDetector records the longest input a scan received.
+type largestScanDetector struct{ largest *int }
+
+func (d largestScanDetector) Scan(data []byte) []embargo.Finding {
+	*d.largest = max(*d.largest, len(data))
+	return nil
+}
+
+func TestHTTPHeaderPreflightRejectsBeforeScanning(t *testing.T) {
+	t.Parallel()
+	const half = 600 << 10
+	for _, tc := range []struct {
+		header http.Header
+		name   string
+	}{
+		{name: "two keys that only fit one at a time", header: http.Header{strings.Repeat("A", half): nil, strings.Repeat("B", half): nil}},
+		{name: "two values that only fit one at a time", header: http.Header{"X-Pair": {strings.Repeat("x", half), strings.Repeat("y", half)}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			largest := 0
+			scanner := embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(largestScanDetector{largest: &largest}))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+			req.Header = tc.header
+			var out bytes.Buffer
+			embargo.NewHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) }), slog.New(slog.NewJSONHandler(&out, nil)), scanner).ServeHTTP(httptest.NewRecorder(), req)
+			assertHTTPWithheld(t, out.Bytes(), sizeReason)
+			// Only the short target reaches a detector before the header preflight fails.
+			if largest > 64 {
+				t.Fatalf("a detector scanned %d bytes of an oversized header set", largest)
+			}
+		})
+	}
+}
+
+func TestHTTPRecordAtExactOutputLimitIsLogged(t *testing.T) {
+	t.Parallel()
+	const limit, name = 1 << 20, "X-Fill"
+	// The header encodes as {"X-Fill":["..."]}, 15 bytes around the value.
+	headerValue := strings.Repeat("x", limit-len(`{"":[""]}`)-len(name))
+	// The query keeps its spelling, so the masked query is also exactly the limit.
+	query := "a=" + strings.Repeat("b", limit-len("a="))
+	for _, tc := range []struct {
+		header      http.Header
+		name, query string
+		wantTarget  string
+		wantHeader  string
+	}{
+		{name: "request headers that encode to exactly 1 MiB", header: http.Header{name: {headerValue}}, wantTarget: "/", wantHeader: headerValue},
+		{name: "query of exactly 1 MiB", header: http.Header{}, query: query, wantTarget: "/?" + query},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+			req.Header, req.URL.RawQuery = tc.header, tc.query
+			var out bytes.Buffer
+			embargo.NewHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) }), slog.New(slog.NewJSONHandler(&out, nil)), embargo.NewScanner(embargo.WithKinds())).ServeHTTP(httptest.NewRecorder(), req)
+			var record struct {
+				RequestHeaders map[string][]string `json:"request_headers"`
+				Msg            string              `json:"msg"`
+				Target         string              `json:"target"`
+				Status         int                 `json:"status"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record.Msg != httpRequestMessage || record.Status != http.StatusAccepted || record.Target != tc.wantTarget {
+				t.Fatalf("msg=%q status=%d target length=%d", record.Msg, record.Status, len(record.Target))
+			}
+			if tc.wantHeader != "" && (len(record.RequestHeaders[name]) != 1 || record.RequestHeaders[name][0] != tc.wantHeader) {
+				t.Fatal("the header at the exact limit was not logged unchanged")
+			}
+		})
+	}
+}
+
+func TestHTTPFinalStatusBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		wantPhase  string
+		status     int
+		wantStatus float64
+	}{
+		{name: "200 is final and snapshots its headers", status: http.StatusOK, wantStatus: http.StatusOK, wantPhase: "sent"},
+		{name: "999 is the largest final status", status: 999, wantStatus: 999, wantPhase: "sent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			handler := embargo.NewHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("X-Phase", "sent")
+				w.WriteHeader(tc.status)
+				w.Header().Set("X-Phase", "changed after headers")
+			}), slog.New(slog.NewJSONHandler(&out, nil)), embargo.NewScanner())
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
+			var record struct {
+				ResponseHeaders map[string][]string `json:"response_headers"`
+				Status          float64             `json:"status"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record.Status != tc.wantStatus || len(record.ResponseHeaders["X-Phase"]) != 1 || record.ResponseHeaders["X-Phase"][0] != tc.wantPhase {
+				t.Fatalf("record = %s", out.Bytes())
+			}
+		})
+	}
+}
