@@ -35,21 +35,21 @@ The generator rejects incomplete mutation/fuzz runs and records source-log hashe
 
 `make mutation-diff BASE=origin/main` mutates only lines changed since BASE and lists surviving, timed-out and uncovered mutants on them; it checks no floors and is meant for work in progress. Every run first verifies a known killed expression and a known surviving expression, then compares all measured expression coordinates with a fresh dry-run inventory. The wrapper clears the Go test cache after inventory collection so the campaign timeout comes from an actual test run. This prevents missing files, truncated reports or a failing test launcher from creating a passing score. v0.6.0 mispasses its own --test-cpu flag, so the wrapper sets GOMAXPROCS instead. Its nested package-main mapping is also incorrect; the audit command runs as a temporary root module with the same command source, tests and scanner snapshot. It also mutates files that build constraints leave out, which no test on the running platform can execute, so the wrapper excludes the non-test files that go list reports as ignored there; Windows-only command sources are exercised by the Windows unit tests instead. No third-party source is patched.
 
-[Recorded expression outcomes and source fingerprints](performance/mutation-baseline.json) support the baseline; `python3 scripts/mutation_gate.py --check-evidence` rejects a mismatch between those outcomes and the package scores. Reports from future full runs are uploaded as workflow artifacts. Use `python3 scripts/mutation_gate.py --record` only after reviewing a complete run; it refuses to lower an existing floor. Surviving equivalent comparisons, capacity changes and defensive branches are retained as survivors, never relabeled as kills.
+[Recorded expression outcomes and source fingerprints](performance/mutation-baseline.json) support the baseline; `python3 scripts/mutation_gate.py --check-evidence` rejects a mismatch between those outcomes and the package scores. Reports from future full runs are uploaded as workflow artifacts. Record floors with `python3 scripts/mutation_gate.py --record-from DIR`, where DIR is the mutation-results directory of the heavy workflow's mutation-evidence artifact, after reviewing that complete run; a complete run writes evidence.json with the fingerprint of every mutated source, and results whose fingerprints differ from the checkout are rejected. gremlins counts any go test exit status 1 as a kill, so a local run on a host under memory pressure can report kills that do not reproduce and record floors a clean runner cannot reach; `--record` measures locally and is for a quiet machine only. Both refuse to lower an existing floor. Surviving equivalent comparisons, capacity changes and defensive branches are retained as survivors, never relabeled as kills.
 
 <!-- mutation-baseline:start -->
 | Package | Score floor | Mutation coverage floor | Killed | Lived | Timed out | Uncovered |
 |---|---:|---:|---:|---:|---:|---:|
-| . | 96.67% | 99.84% | 592 | 21 | 17 | 1 |
+| . | 96.67% | 99.84% | 593 | 21 | 16 | 1 |
 | adapters/grpc | 100.00% | 100.00% | 5 | 0 | 0 | 0 |
 | adapters/logrus | 100.00% | 100.00% | 5 | 0 | 0 | 0 |
 | adapters/otel | 100.00% | 100.00% | 73 | 0 | 0 | 0 |
 | adapters/sentry | 100.00% | 72.73% | 8 | 0 | 0 | 3 |
-| cmd/embargo | 98.86% | 100.00% | 334 | 4 | 13 | 0 |
+| cmd/embargo | 98.86% | 100.00% | 333 | 4 | 14 | 0 |
 | embargotest | 95.80% | 99.31% | 272 | 12 | 2 | 2 |
 | internal/ascii | 100.00% | 100.00% | 63 | 0 | 0 | 0 |
-| internal/detect | 96.60% | 97.61% | 2995 | 107 | 49 | 77 |
-| internal/output | 91.14% | 100.00% | 70 | 7 | 2 | 0 |
+| internal/detect | 96.54% | 97.61% | 2988 | 109 | 54 | 77 |
+| internal/output | 91.14% | 100.00% | 66 | 7 | 6 | 0 |
 | internal/saferecord | 100.00% | 100.00% | 7 | 0 | 0 | 0 |
 <!-- mutation-baseline:end -->
 
