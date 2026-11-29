@@ -319,36 +319,29 @@ def record(result, evidence):
 
 
 def evidence_from(directory):
-    """Rebuild the floors and evidence of a complete run from its
+    """Return the floors and evidence of a complete run from its
     mutation-results directory, such as the heavy workflow's artifact.
 
     A run on a host under memory pressure can report kills that are not
     reproducible: gremlins v0.6.0 counts any go test exit status 1 as killed,
     including a test process the kernel ended. Floors recorded from such a run
     are above what a clean runner measures. Recording from the hosted runner's
-    artifact makes the floor the gate's own measurement. Every expression must
-    still be at an operator in the current source, so an artifact from other
-    source is rejected."""
+    artifact makes the floor the gate's own measurement. The run stores the
+    fingerprint of every source it mutated, and each must match the current
+    checkout, so results measured on other source are rejected."""
     summary = json.loads((directory/'summary.json').read_text(encoding='utf-8'))
     if summary.get('tool') != TOOL or summary.get('timeout_coefficient') != TIMEOUT_COEFFICIENT:
         raise ValueError('mutation results were made by another tool or timeout coefficient')
-
-    def report(name):
-        return json.loads((directory/name).read_text(encoding='utf-8'))['files']
-
-    files = report('root.json')
-    for package in PACKAGES:
-        files += [dict(file, file_name=package+'/'+file['file_name']) for file in report(package.replace('/', '-')+'.json')]
-    for adapter in ADAPTERS:
-        path = directory/(adapter.replace('/', '-')+'.json')
-        if path.exists():
-            files += [dict(file, file_name=adapter+'/'+file['file_name']) for file in report(path.name)]
-    files += [dict(file, file_name=COMMAND+'/'+file['file_name']) for file in report('command.json')]
-    for file in files:
-        source = (ROOT/file['file_name']).read_bytes()
-        for mutant in file['mutations']:
-            mutate_source(source, mutant)
-    evidence = {'tool': TOOL, 'files': files, 'source_sha256': {file['file_name']: hashlib.sha256((ROOT/file['file_name']).read_bytes()).hexdigest() for file in files}}
+    path = directory/'evidence.json'
+    if not path.exists():
+        raise ValueError('mutation results lack evidence.json; only a complete run writes it')
+    evidence = json.loads(path.read_text(encoding='utf-8'))
+    if evidence.get('tool') != TOOL or set(evidence.get('source_sha256', {})) != {file['file_name'] for file in evidence['files']}:
+        raise ValueError('mutation evidence lacks source fingerprints')
+    for name, digest in evidence['source_sha256'].items():
+        source = ROOT/name
+        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            raise ValueError('mutation results were measured on other source: '+name)
     scores = package_scores(evidence)
     if scores != summary['packages']:
         raise ValueError('mutation results disagree with their summary')
@@ -451,6 +444,9 @@ def main():
             raise ValueError('combined command and root mutation scopes disagree')
     result = {'tool': TOOL, 'workers': args.workers, 'gomaxprocs': args.test_cpu, 'timeout_coefficient': TIMEOUT_COEFFICIENT, 'packages': scores}
     (output/'summary.json').write_text(json.dumps(result, indent=2)+'\n')
+    # The expression results with the fingerprints of the measured source let
+    # --record-from take the floors from this run's artifact.
+    (output/'evidence.json').write_text(json.dumps(evidence, indent=2)+'\n')
     if args.record:
         record(result, evidence)
     else:

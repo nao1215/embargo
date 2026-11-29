@@ -169,37 +169,43 @@ class MutationGateTests(unittest.TestCase):
             (module/'elsewhere.go').unlink()
             self.assertEqual(gate.unbuilt_sources(module, env), [])
 
-    def test_floors_are_recorded_from_a_complete_results_directory(self):
+    def test_floors_are_recorded_only_from_results_of_the_current_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)/'source'
             results = Path(directory)/'results'
             (root/'pkg').mkdir(parents=True)
-            (root/'cmd/tool').mkdir(parents=True)
             results.mkdir()
             (root/'root.go').write_text('package root\nfunc A(n int) bool { return n > 0 }\n')
             (root/'pkg/pkg.go').write_text('package pkg\nfunc B(n int) bool { return n == 0 }\n')
-            (root/'cmd/tool/main.go').write_text('package main\nfunc c(n int) int { return n + 1 }\n')
-            reports = {
-                'root.json': [{'file_name': 'root.go', 'mutations': [{'type': 'CONDITIONALS_BOUNDARY', 'line': 2, 'column': 31, 'status': 'KILLED'}, {'type': 'CONDITIONALS_NEGATION', 'line': 2, 'column': 31, 'status': 'LIVED'}]}],
-                'pkg.json': [{'file_name': 'pkg.go', 'mutations': [{'type': 'CONDITIONALS_NEGATION', 'line': 2, 'column': 31, 'status': 'TIMED OUT'}]}],
-                'command.json': [{'file_name': 'main.go', 'mutations': [{'type': 'ARITHMETIC_BASE', 'line': 2, 'column': 30, 'status': 'KILLED'}]}],
-            }
-            for name, files in reports.items():
-                (results/name).write_text(json.dumps({'files': files}))
-            packages = {'.': {'score': 50.0, 'coverage': 100.0, 'counts': {'KILLED': 1, 'LIVED': 1}}, 'cmd/tool': {'score': 100.0, 'coverage': 100.0, 'counts': {'KILLED': 1}}, 'pkg': {'score': 100.0, 'coverage': 100.0, 'counts': {'TIMED OUT': 1}}}
+            files = [
+                {'file_name': 'root.go', 'mutations': [{'type': 'CONDITIONALS_BOUNDARY', 'line': 2, 'column': 31, 'status': 'KILLED'}, {'type': 'CONDITIONALS_NEGATION', 'line': 2, 'column': 31, 'status': 'LIVED'}]},
+                {'file_name': 'pkg/pkg.go', 'mutations': [{'type': 'CONDITIONALS_NEGATION', 'line': 2, 'column': 31, 'status': 'TIMED OUT'}]},
+            ]
+            digest = {name: gate.hashlib.sha256((root/name).read_bytes()).hexdigest() for name in ('root.go', 'pkg/pkg.go')}
+            packages = {'.': {'score': 50.0, 'coverage': 100.0, 'counts': {'KILLED': 1, 'LIVED': 1}}, 'pkg': {'score': 100.0, 'coverage': 100.0, 'counts': {'TIMED OUT': 1}}}
             summary = {'tool': gate.TOOL, 'workers': 2, 'gomaxprocs': 2, 'timeout_coefficient': gate.TIMEOUT_COEFFICIENT, 'packages': packages}
-            (results/'summary.json').write_text(json.dumps(summary))
-            with patch.object(gate, 'ROOT', root), patch.object(gate, 'PACKAGES', ('pkg',)), patch.object(gate, 'ADAPTERS', ()), patch.object(gate, 'COMMAND', 'cmd/tool'):
+
+            def write(summary_packages=packages, fingerprints=digest, evidence=True):
+                (results/'summary.json').write_text(json.dumps(dict(summary, packages=summary_packages)))
+                (results/'evidence.json').unlink(missing_ok=True)
+                if evidence:
+                    (results/'evidence.json').write_text(json.dumps({'tool': gate.TOOL, 'files': files, 'source_sha256': fingerprints}))
+
+            with patch.object(gate, 'ROOT', root):
+                write()
                 result, evidence = gate.evidence_from(results)
                 self.assertEqual(result, summary)
-                self.assertEqual(gate.package_scores(evidence), packages)
-                self.assertEqual(sorted(evidence['source_sha256']), ['cmd/tool/main.go', 'pkg/pkg.go', 'root.go'])
-                with self.subTest('a summary that disagrees with the reports is rejected'):
-                    (results/'summary.json').write_text(json.dumps(dict(summary, packages=dict(packages, pkg={'score': 0.0, 'coverage': 100.0, 'counts': {'LIVED': 1}}))))
-                    with self.assertRaises(ValueError):
-                        gate.evidence_from(results)
-                (results/'summary.json').write_text(json.dumps(summary))
-                with self.subTest('results for other source are rejected'):
-                    (root/'pkg/pkg.go').write_text('package pkg\nfunc B(n int) bool { return true }\n')
-                    with self.assertRaises(ValueError):
-                        gate.evidence_from(results)
+                self.assertEqual(evidence['source_sha256'], digest)
+                cases = {
+                    'a run without evidence is rejected': {'evidence': False},
+                    'a summary that disagrees with the expressions is rejected': {'summary_packages': dict(packages, pkg={'score': 0.0, 'coverage': 100.0, 'counts': {'LIVED': 1}})},
+                    'a missing fingerprint is rejected': {'fingerprints': {'root.go': digest['root.go']}},
+                    # The operator stays at the recorded column, so only the
+                    # fingerprint shows the results describe other source.
+                    'results measured on other source are rejected': {'fingerprints': dict(digest, **{'pkg/pkg.go': gate.hashlib.sha256(b'package pkg\nfunc B(n int) bool { return n == 1 }\n').hexdigest()})},
+                }
+                for name, arguments in cases.items():
+                    with self.subTest(name):
+                        write(**arguments)
+                        with self.assertRaises(ValueError):
+                            gate.evidence_from(results)
