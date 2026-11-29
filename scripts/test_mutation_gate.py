@@ -155,3 +155,16 @@ class MutationGateTests(unittest.TestCase):
             self.assertIn('rerun_timeout_seconds', mutants[0])
             self.assertNotIn('rerun_timeout_seconds', mutants[2])
             self.assertEqual((module/'loop.go').read_text().count('i++'), 1)
+
+    def test_sources_this_platform_does_not_build_are_not_mutated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory)
+            (module/'go.mod').write_text('module platform\n\ngo 1.26.11\n')
+            (module/'shared.go').write_text('package platform\n\nfunc Shared(n int) bool { return n > 0 }\n')
+            # A constraint no build satisfies stands in for another GOOS.
+            (module/'elsewhere.go').write_text('//go:build embargo_never\n\npackage platform\n\nfunc Elsewhere(n int) bool { return n > 0 }\n')
+            (module/'elsewhere_test.go').write_text('//go:build embargo_never\n\npackage platform\n')
+            env = dict(gate.os.environ, GOWORK='off')
+            self.assertEqual(gate.unbuilt_sources(module, env), ['^elsewhere\\.go$'])
+            (module/'elsewhere.go').unlink()
+            self.assertEqual(gate.unbuilt_sources(module, env), [])
