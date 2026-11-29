@@ -1,17 +1,17 @@
 {
   "tool": "github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0",
-  "workers": 8,
+  "workers": 3,
   "gomaxprocs": 2,
   "timeout_coefficient": 10,
   "packages": {
     ".": {
-      "score": 91.38,
-      "coverage": 99.83,
+      "score": 96.67,
+      "coverage": 99.84,
       "counts": {
-        "KILLED": 535,
-        "LIVED": 52,
+        "KILLED": 592,
+        "LIVED": 21,
         "NOT COVERED": 1,
-        "TIMED OUT": 16
+        "TIMED OUT": 17
       }
     },
     "adapters/grpc": {
@@ -44,11 +44,11 @@
       }
     },
     "embargotest": {
-      "score": 94.06,
+      "score": 95.8,
       "coverage": 99.31,
       "counts": {
-        "KILLED": 267,
-        "LIVED": 17,
+        "KILLED": 272,
+        "LIVED": 12,
         "NOT COVERED": 2,
         "TIMED OUT": 2
       }
@@ -61,22 +61,22 @@
       }
     },
     "internal/detect": {
-      "score": 89.89,
-      "coverage": 96.29,
+      "score": 96.6,
+      "coverage": 97.61,
       "counts": {
-        "KILLED": 2686,
-        "LIVED": 307,
-        "NOT COVERED": 117,
-        "TIMED OUT": 44
+        "KILLED": 2995,
+        "LIVED": 107,
+        "NOT COVERED": 77,
+        "TIMED OUT": 49
       }
     },
     "internal/output": {
-      "score": 89.87,
+      "score": 91.14,
       "coverage": 100.0,
       "counts": {
-        "KILLED": 68,
-        "LIVED": 8,
-        "TIMED OUT": 3
+        "KILLED": 70,
+        "LIVED": 7,
+        "TIMED OUT": 2
       }
     },
     "internal/saferecord": {
@@ -87,11 +87,12 @@
       }
     },
     "cmd/embargo": {
-      "score": 98.29,
+      "score": 98.86,
       "coverage": 100.0,
       "counts": {
-        "KILLED": 115,
-        "LIVED": 2
+        "KILLED": 334,
+        "LIVED": 4,
+        "TIMED OUT": 13
       }
     }
   }
