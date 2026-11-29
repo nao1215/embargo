@@ -242,10 +242,21 @@ def limit_memory():
     resource.setrlimit(resource.RLIMIT_AS, (ADDRESS_SPACE, ADDRESS_SPACE))
 
 
+def unbuilt_sources(target, env):
+    """Return exclusion patterns for the non-test Go files in target that build
+    constraints leave out on this platform.
+
+    gremlins v0.6.0 mutates every .go file it walks, ignoring build constraints,
+    so a mutant in signal_windows.go is reported as not covered on Linux, where
+    no test can ever run it. Its own platform's tests cover such a file."""
+    names = subprocess.check_output(['go', 'list', '-buildvcs=false', '-f', '{{range .IgnoredGoFiles}}{{println .}}{{end}}', '.'], cwd=target, env=env, text=True).split()
+    return ['^'+re.escape(name)+'$' for name in sorted(names) if not name.endswith('_test.go')]
+
+
 def run_tool(target, destination, workers, env, exclude=None, diff=None):
     command = ['go', '-C', str(ROOT/'tests/tools'), 'run', TOOL, 'unleash', '--workers', str(workers), '--timeout-coefficient', str(TIMEOUT_COEFFICIENT), '--output', str(destination)]
-    if exclude:
-        command += ['--exclude-files', exclude]
+    for pattern in ([exclude] if exclude else [])+unbuilt_sources(target, env):
+        command += ['--exclude-files', pattern]
     if diff:
         command += ['--diff', diff]
     command += [str(target)]
