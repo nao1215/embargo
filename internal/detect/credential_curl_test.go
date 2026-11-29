@@ -128,3 +128,88 @@ func TestCommandLinePasswordEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestCurlUserPasswordsWordBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{"a quoted password keeps its spaces", `curl -u 'ab:cd ef' https://example.com`, `curl -u 'ab:*****' https://example.com`},
+		{"another command's -u before a curl word is not a curl argument", `run -u curl:opaque12`, `run -u curl:opaque12`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := maskCredentialFindings(tc.text, curlUserPasswords([]byte(tc.text))); got != tc.want {
+				t.Errorf("curlUserPasswords(%q) masked to %q, want %q", tc.text, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCurlUserArgument(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		data         string
+		at           int
+		wantArgument int
+		wantOK       bool
+	}{
+		{"a short option at the input start takes the next word", "-u ab:cd", 0, 3, true},
+		{"an option glued to a word is not an option", "x-u ab:cd", 1, 0, false},
+		{"an attached long option ending at the command end has no argument", "--user=", 0, 7, false},
+		{"a short option followed only by a blank has no argument", "-u ", 0, 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			argument, ok := curlUserArgument([]byte(tc.data), tc.at, len(tc.data))
+			if argument != tc.wantArgument || ok != tc.wantOK {
+				t.Errorf("curlUserArgument(%q, %d) = %d %v, want %d %v", tc.data, tc.at, argument, ok, tc.wantArgument, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestUserinfoSecretSplitsAtTheFirstColon(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		word   string
+		want   string
+		wantOK bool
+	}{
+		{"a leading colon leaves the rest as the password", ":ab", "ab", true},
+		{"a leading colon splits before a later colon", ":ab:cd", "ab:cd", true},
+		{"a word without a colon has no password", "ab", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start, end, ok := userinfoSecret([]byte(tc.word), 0, len(tc.word))
+			if ok != tc.wantOK || tc.word[start:end] != tc.want {
+				t.Errorf("userinfoSecret(%q) = %q %v, want %q %v", tc.word, tc.word[start:end], ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestCommandPasswordsOptionBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		count int
+	}{
+		{"a -p glued to a word is not an option", "mysql db-prod", 0},
+		{"a command word at the input end has no options", "x -p mysql", 0},
+		{"an attached -p after the command is a password", "mysql -phunter2", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := commandPasswords([]byte(tc.input)); len(got) != tc.count {
+				t.Errorf("commandPasswords(%q) = %+v, want %d findings", tc.input, got, tc.count)
+			}
+		})
+	}
+}

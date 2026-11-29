@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,5 +19,24 @@ func TestBech32Alphabet(t *testing.T) {
 		if isBech32ConsistentCase(s) != (s == strings.ToLower(s) || s == strings.ToUpper(s)) {
 			t.Fatalf("bech32 case %q", s)
 		}
+	}
+}
+
+func TestBech32HRPExpand(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		hrp  string
+		want []int
+	}{
+		{"empty prefix expands to the separator zero", "", []int{0}},
+		{"bc expands to high bits, zero and low bits", "bc", []int{3, 3, 0, 2, 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := bech32HRPExpand(tc.hrp); !slices.Equal(got, tc.want) {
+				t.Errorf("bech32HRPExpand(%q) = %v, want %v", tc.hrp, got, tc.want)
+			}
+		})
 	}
 }

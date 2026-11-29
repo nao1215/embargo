@@ -291,3 +291,40 @@ func TestSortcodeRejectedBoundaries(t *testing.T) {
 		t.Fatal("truncated sort code accepted")
 	}
 }
+
+func TestSortCodeLeadingSeparatedDigits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		match string
+		count int
+	}{
+		{"one digit and a separator before the code do not form a longer sequence", "x1-12-34-56", "12-34-56", 1},
+		{"two digits and a separator before the code form a longer sequence", "11-12-34-56", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertScanMatch(t, NewUKSortCode(), tc.input, tc.count, tc.match)
+		})
+	}
+}
+
+func TestIsSortCodePatternNeedsEightBytes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  bool
+	}{
+		{"eight bytes form a code", "12-34-56", true},
+		{"seven bytes are too short", "12-34-5", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, ok := isSortCodePattern([]byte(tc.input), 0); ok != tc.want {
+				t.Errorf("isSortCodePattern(%q) = %v, want %v", tc.input, ok, tc.want)
+			}
+		})
+	}
+}

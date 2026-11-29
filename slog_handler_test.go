@@ -769,3 +769,50 @@ func TestSlogIntegerKindsAreScanned(t *testing.T) {
 		t.Fatalf("integer kinds were not masked: %s", got)
 	}
 }
+
+func TestSlogGroupDepthWithoutAttributes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		groups   int
+		rejected bool
+	}{{groups: 64, rejected: false}, {groups: 65, rejected: true}} {
+		t.Run(fmt.Sprintf("%d groups", tc.groups), func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			h := embargo.NewSlogHandler(slog.NewJSONHandler(&out, &slog.HandlerOptions{ReplaceAttr: omitRecordTime}), embargo.NewScanner())
+			for range tc.groups {
+				h = h.WithGroup("g")
+			}
+			err := h.Handle(t.Context(), slog.NewRecord(time.Time{}, slog.LevelInfo, "event", 0))
+			if (err != nil) != tc.rejected || strings.Contains(out.String(), "record withheld (size limit)") != tc.rejected {
+				t.Fatalf("err=%v output=%s", err, out.String())
+			}
+		})
+	}
+}
+
+func TestSlogByteSliceLimitFollowsTheBase64Output(t *testing.T) {
+	t.Parallel()
+	// (1 MiB - 2 quotes) / 4 base64 bytes * 3 raw bytes.
+	const largest = (1<<20 - 2) / 4 * 3
+	for _, tc := range []struct {
+		name     string
+		size     int
+		rejected bool
+	}{
+		{name: "the largest slice whose base64 fits is logged", size: largest, rejected: false},
+		{name: "one more byte is withheld", size: largest + 1, rejected: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			h := embargo.NewSlogHandler(slog.NewJSONHandler(&out, &slog.HandlerOptions{ReplaceAttr: omitRecordTime}), embargo.NewScanner(embargo.WithKinds()))
+			r := slog.NewRecord(time.Time{}, slog.LevelInfo, "event", 0)
+			r.AddAttrs(slog.Any("data", bytes.Repeat([]byte{0xff}, tc.size)))
+			err := h.Handle(t.Context(), r)
+			if (err != nil) != tc.rejected || strings.Contains(out.String(), "record withheld (size limit)") != tc.rejected {
+				t.Fatalf("err=%v output length=%d", err, out.Len())
+			}
+		})
+	}
+}

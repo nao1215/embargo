@@ -138,3 +138,25 @@ func TestLeadingGroupsLongestFirst(t *testing.T) {
 		t.Fatal("parts shorter than minDigits were tried")
 	}
 }
+
+func TestFullWidthDigitAtRange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"full-width zero is a digit", "０", true},
+		{"full-width nine is a digit", "９", true},
+		{"the form before full-width zero is not a digit", "／", false},
+		{"the form after full-width nine is not a digit", "：", false},
+		{"a truncated full-width form is not a digit", "０"[:2], false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := fullWidthDigitAt([]byte(tc.text), 0); got != tc.want {
+				t.Errorf("fullWidthDigitAt(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+}

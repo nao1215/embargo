@@ -129,3 +129,158 @@ func TestCanonicalUUIDLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestHostnameComponentScansFromTheLetterAfterTheHyphen(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		text string
+		end  int
+		want bool
+	}{
+		{"a fresh context scans a suffix at offset zero that reaches a dot", "-a.example", 0, true},
+		{"a fresh context scans a suffix at offset zero without a dot", "-ab", 0, false},
+		{"bytes before the candidate end do not stop the suffix scan", "!1-a.example", 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var c numericLogContext
+			if got := c.hostnameComponent([]byte(tc.text), tc.end); got != tc.want {
+				t.Errorf("hostnameComponent(%q, %d) = %v, want %v", tc.text, tc.end, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOperationalNumberContextKeys(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		text  string
+		start int
+		want  bool
+	}{
+		{"an operational key assigns the number", "lock=021000021", len("lock="), true},
+		{"a minus sign between the operational key and the number is skipped", "lock=-021000021", len("lock=-"), true},
+		{"a colon is not an assignment", "lock:021000021", len("lock:"), false},
+		{"another key does not name an operational number", "routing=021000021", len("routing="), false},
+		{"a number at the start has no key", "021000021", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := operationalNumberContext([]byte(tc.text), tc.start); got != tc.want {
+				t.Errorf("operationalNumberContext(%q, %d) = %v, want %v", tc.text, tc.start, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestObjectReferenceAtInputStart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"a class name and hex identity at offset zero is an object reference", "Example@1a2b", true},
+		{"a lower-case name at offset zero is not a class", "example@1a2b", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := objectReference([]byte(tc.text), 0, len(tc.text)); got != tc.want {
+				t.Errorf("objectReference(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInvalidUserSlotLabelBoundary(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"a label after a space names the user slot", "sshd: Invalid user ABCDUS33", true},
+		{"a label that starts the input names the user slot", "invalid user ABCDUS33", true},
+		{"a label glued to a token byte is another word", "xinvalid user ABCDUS33", false},
+		{"text without the label is not a user slot", "valid name ABCDUS33", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start := len(tc.text) - len("ABCDUS33")
+			if got := invalidUserSlot([]byte(tc.text), start); got != tc.want {
+				t.Errorf("invalidUserSlot(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExceptionCounterNeedsSeparatingSpace(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"a space before the unit makes the number a counter", "1 double-hummer alignment exceptions", true},
+		{"a unit glued to the number is not a counter", "1double-hummer alignment exceptions", false},
+		{"a unit continued by a token byte is another word", "1 double-hummer alignment exceptionsX", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := exceptionCounter([]byte(tc.text), 1); got != tc.want {
+				t.Errorf("exceptionCounter(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLogSequencePrefixBoundary(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		text  string
+		start int
+		want  bool
+	}{
+		{"a log prefix at the input start names a sequence", "log.021000021", len("log."), true},
+		{"a log prefix after a space names a sequence", "see log.021000021", len("see log."), true},
+		{"a log prefix glued to a word is another name", "catalog.021000021", len("catalog."), false},
+		{"a number without the prefix is not a sequence", "021000021", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := logSequence([]byte(tc.text), tc.start); got != tc.want {
+				t.Errorf("logSequence(%q, %d) = %v, want %v", tc.text, tc.start, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestARNAccountFields(t *testing.T) {
+	t.Parallel()
+	const account = "123456789012"
+	for _, tc := range []struct {
+		name   string
+		prefix string
+		want   bool
+	}{
+		{"an ARN after a space owns its account", " arn:aws:iam::", true},
+		{"an ARN after a hyphen owns its account", "-arn:aws:iam::", true},
+		{"an ARN glued to a letter is another word", "xarn:aws:iam::", false},
+		{"an ARN without a service has no account field", "arn:aws:::", false},
+		{"an assignment inside the ARN ends the walk", "arn:aws:iam:=:", false},
+		{"a bracket inside the ARN ends the walk", "arn:aws:iam:[:", false},
+		{"a quote inside the ARN ends the walk", "arn:aws:iam:\":", false},
+		{"an account at the input start has no ARN", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			text := tc.prefix + account + ":role/example"
+			if got := arnAccount([]byte(text), len(tc.prefix), len(tc.prefix)+len(account)); got != tc.want {
+				t.Errorf("arnAccount(%q) = %v, want %v", text, got, tc.want)
+			}
+		})
+	}
+}

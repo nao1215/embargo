@@ -162,22 +162,32 @@ func (d gateDetector) await(t *testing.T, count int) {
 
 func TestWriterMasksWholeEventsOutsideTheLock(t *testing.T) {
 	t.Parallel()
-	gate := gateDetector{entered: make(chan struct{}, 4), release: make(chan struct{})}
-	var sink bytes.Buffer
-	w := NewWriter(&sink, embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(gate)))
-	var group sync.WaitGroup
-	for range 2 {
-		group.Go(func() {
-			if _, err := w.Write([]byte("{\"msg\":\"public\"}\n")); err != nil {
-				t.Error(err)
+	for _, tc := range []struct {
+		name, event string
+	}{
+		{name: "a short event", event: "{\"msg\":\"public\"}\n"},
+		{name: "an event of exactly the byte limit", event: "{\"msg\":\"" + strings.Repeat("a", maxEventBytes-len("{\"msg\":\"\"}\n")) + "\"}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gate := gateDetector{entered: make(chan struct{}, 4), release: make(chan struct{})}
+			var sink bytes.Buffer
+			w := NewWriter(&sink, embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(gate)))
+			var group sync.WaitGroup
+			for range 2 {
+				group.Go(func() {
+					if _, err := w.Write([]byte(tc.event)); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			gate.await(t, 2)
+			close(gate.release)
+			group.Wait()
+			if sink.String() != tc.event+tc.event {
+				t.Fatalf("events changed: %d bytes", sink.Len())
 			}
 		})
-	}
-	gate.await(t, 2)
-	close(gate.release)
-	group.Wait()
-	if sink.String() != "{\"msg\":\"public\"}\n{\"msg\":\"public\"}\n" {
-		t.Fatalf("events changed: %q", sink.String())
 	}
 }
 

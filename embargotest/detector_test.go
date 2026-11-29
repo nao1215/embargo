@@ -251,3 +251,37 @@ func TestFailureReplacesAnUnprintableKind(t *testing.T) {
 		t.Fatalf("messages = %q, want %q", p.messages, want)
 	}
 }
+
+// namedKindDetector reports the opaque fixture under its own kind.
+type namedKindDetector embargo.Kind
+
+func (d namedKindDetector) Scan(data []byte) []embargo.Finding {
+	if string(data) != "opaque fixture" {
+		return nil
+	}
+	return []embargo.Finding{{Kind: embargo.Kind(d), Start: 0, End: len(data), Confidence: 1}}
+}
+
+func TestFailureKindLengthLimitIsInclusive(t *testing.T) {
+	t.Parallel()
+	longest := strings.Repeat("k", 64)
+	for _, tc := range []struct {
+		name, kind, want string
+	}{
+		{name: "a 64-byte kind is printed", kind: longest, want: longest},
+		{name: "a 65-byte kind is replaced", kind: longest + "k", want: "custom kind"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p, WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(namedKindDetector(tc.kind)))))
+			write(t, r, "app.log", []byte("opaque fixture"))
+			r.Expect("app.log", func([]byte) bool { return true })
+			r.Check()
+			p.finish()
+			if want := "embargotest: sensitive data appeared in captured output: app.log (" + tc.want + ")"; len(p.messages) != 1 || p.messages[0] != want {
+				t.Fatalf("messages = %q, want %q", p.messages, want)
+			}
+		})
+	}
+}

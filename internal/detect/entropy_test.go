@@ -1,6 +1,9 @@
 package detect
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestHighEntropySkipsKubernetesGeneratedNames(t *testing.T) {
 	t.Parallel()
@@ -57,5 +60,37 @@ func TestHighEntropySkipsPaginationCursors(t *testing.T) {
 		if got := (&HighEntropy{}).Scan([]byte(tc.text)); len(got) != tc.want {
 			t.Errorf("%q: got %v, want %d findings", tc.text, got, tc.want)
 		}
+	}
+}
+
+func TestEntropyCandidateLimits(t *testing.T) {
+	t.Parallel()
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	cycle := strings.Repeat(alphabet, 5)
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{"the longest accepted candidate has 256 bytes", cycle[:256], true},
+		{"a candidate of 257 bytes is too long", cycle[:257], false},
+		// Eight bytes twice and sixteen once score exactly 4.5 bits per byte.
+		{"a score equal to the minimum entropy is accepted", "AABBCCDDEEFFGGHHabcdefgh01234567", true},
+		{"a score below the minimum entropy is rejected", "AAAABBBBCCCCDDDDabcdefgh01234567", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := entropyCandidate([]byte(tc.value)); got != tc.want {
+				t.Errorf("entropyCandidate(%q) = %v, want %v", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestKubernetesGeneratedNameAcceptsEveryAlphabetByte(t *testing.T) {
+	t.Parallel()
+	// b is the first byte of the generator alphabet.
+	if !kubernetesGeneratedName([]byte("web-9d457c8b-bxk2p")) {
+		t.Error("a suffix starting with b was not recognized as generated")
 	}
 }

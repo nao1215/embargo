@@ -69,3 +69,29 @@ func TestCountryRecordLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestKoreaRRNScore(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		before string
+		value  string
+		want   float64
+	}{
+		{"legacy check digit earns the checksum score", "", "2203292878073", countryChecksumScore},
+		{"legacy check digit of another serial earns the checksum score", "", "2203291878071", countryChecksumScore},
+		{"modern value without a label is rejected", "", "2203292878074", 0},
+		{"modern value after an rrn label earns the structure score", "rrn=", "2203292878074", countryStructureScore},
+		{"modern value after a spaced rrn label earns the structure score", "my rrn: ", "2203292878074", countryStructureScore},
+		{"modern value after a Korean label earns the structure score", "주민등록번호: ", "2203292878074", countryStructureScore},
+		{"modern value after an identifier ending in rrn is rejected", "xrrn=", "2203292878074", 0},
+		{"value with an impossible date is rejected", "rrn=", "2213292878074", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := rrnScore(tc.value, []byte(tc.before)); got != tc.want {
+				t.Errorf("rrnScore(%q, %q) = %v, want %v", tc.value, tc.before, got, tc.want)
+			}
+		})
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -238,5 +239,145 @@ func TestNewViewPlainASCIIIsIdentity(t *testing.T) {
 		if plain == (strings.ContainsAny(raw, "\\%") || strings.IndexFunc(raw, func(r rune) bool { return r >= utf8.RuneSelf }) >= 0) {
 			t.Errorf("plainASCII(%q) = %v", raw, plain)
 		}
+	}
+}
+
+// asciiEscape starts a JSON or Go escape of four hex digits.
+const asciiEscape = "\\" + "u"
+
+// zeroWidthSpace is U+200B, a Cf separator removed inside tokens.
+const zeroWidthSpace = "\xe2\x80\x8b"
+
+func TestUnicodeEscapeDecodingPositions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		raw           string
+		wantData      string
+		wantPositions []int
+	}{
+		{"an escaped backslash after a decoded escape keeps both offsets", asciiEscape + "0041" + `\\x`, `A\\x`, []int{0, 6, 7, 8, 9}},
+		{"a trailing backslash after a decoded escape stays literal", asciiEscape + "0041" + `\`, `A\`, []int{0, 6, 7}},
+		{"the highest ASCII nibble decodes", asciiEscape + "0070", "p", []int{0, 6}},
+		{"a nibble above ASCII stays literal", asciiEscape + "0080", asciiEscape + "0080", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			data, positions := decodeUnicodeEscapes([]byte(tc.raw))
+			if string(data) != tc.wantData || !slices.Equal(positions, tc.wantPositions) {
+				t.Errorf("decodeUnicodeEscapes(%q) = %q %v, want %q %v", tc.raw, data, positions, tc.wantData, tc.wantPositions)
+			}
+		})
+	}
+}
+
+func TestPercentDecodingAfterLiteralBytes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		raw           string
+		wantData      string
+		wantPositions []int
+	}{
+		{"an escape after one literal byte decodes", "%41x%42", "AxB", []int{0, 3, 4, 7}},
+		{"an escape after two literal bytes decodes", "%41xy%42", "AxyB", []int{0, 3, 4, 5, 8}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			data, positions := decodePercent([]byte(tc.raw))
+			if string(data) != tc.wantData || !slices.Equal(positions, tc.wantPositions) {
+				t.Errorf("decodePercent(%q) = %q %v, want %q %v", tc.raw, data, positions, tc.wantData, tc.wantPositions)
+			}
+		})
+	}
+}
+
+func TestMapOriginalRange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		posMap    []int
+		start     int
+		end       int
+		wantStart int
+		wantEnd   int
+	}{
+		{"a nil map is identity", nil, 1, 3, 1, 3},
+		{"a map with a sentinel ends at the next mapped byte", []int{0, 3, 6, 9}, 1, 3, 3, 9},
+		{"a map without a sentinel ends after the last mapped byte", []int{0, 3, 6}, 1, 3, 3, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start, end := mapOriginalRange(tc.posMap, tc.start, tc.end)
+			if start != tc.wantStart || end != tc.wantEnd {
+				t.Errorf("mapOriginalRange(%v, %d, %d) = %d, %d, want %d, %d", tc.posMap, tc.start, tc.end, start, end, tc.wantStart, tc.wantEnd)
+			}
+		})
+	}
+}
+
+func TestNormalizationMapSizeLargestAcceptedLength(t *testing.T) {
+	t.Parallel()
+	const bytesPerInt = strconv.IntSize / 8
+	largest := math.MaxInt/bytesPerInt - 1
+	if got := normalizationMapSize(largest); got != largest+1 {
+		t.Fatalf("normalizationMapSize(%d) = %d, want %d", largest, got, largest+1)
+	}
+	defer func() {
+		if recover() != "embargo: input too large" {
+			t.Error("the first length whose int map overflows was not rejected")
+		}
+	}()
+	normalizationMapSize(largest + 1)
+}
+
+func TestTokenSeparatorsAfterLeadingNonASCII(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		raw           string
+		wantData      string
+		wantPositions []int
+	}{
+		{"a separator after a leading non-ASCII byte is removed", "éa" + zeroWidthSpace + "b", "éab", []int{0, 1, 2, 6, 7}},
+		{"multi-byte runes after a removed separator keep their offsets", "a" + zeroWidthSpace + "bé", "abé", []int{0, 4, 5, 6, 7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			data, positions := removeTokenSeparators([]byte(tc.raw))
+			if string(data) != tc.wantData || !slices.Equal(positions, tc.wantPositions) {
+				t.Errorf("removeTokenSeparators(%q) = %q %v, want %q %v", tc.raw, data, positions, tc.wantData, tc.wantPositions)
+			}
+		})
+	}
+}
+
+func TestTokenRuneAlphabet(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		r    rune
+		want bool
+	}{
+		{'a', true},
+		{'7', true},
+		{0xFF10, true},
+		{0xFF19, true},
+		{'_', true},
+		{'-', true},
+		{'.', true},
+		{'/', true},
+		{'+', true},
+		{'!', false},
+		{' ', false},
+		{0xFF0F, false},
+		{0xFF1A, false},
+		{0xE9, false},
+	} {
+		t.Run(fmt.Sprintf("%U is a token rune: %v", tc.r, tc.want), func(t *testing.T) {
+			t.Parallel()
+			if got := tokenRune(tc.r); got != tc.want {
+				t.Errorf("tokenRune(%U) = %v, want %v", tc.r, got, tc.want)
+			}
+		})
 	}
 }

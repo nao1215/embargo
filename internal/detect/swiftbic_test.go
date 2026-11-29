@@ -335,3 +335,27 @@ func TestSWIFTHasCandidate(t *testing.T) {
 		t.Error("a detector without a filter must always be scanned")
 	}
 }
+
+func TestSWIFTSlashNeighbors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  int
+	}{
+		{"code before a short path tail is a path segment", "SWIFT: DEUTDEFF/abc", 0},
+		{"code before a nine-character neighbor is a path segment", "SWIFT: DEUTDEFF/HSBCHKHH1", 0},
+		{"code before an eight-character neighbor is a slash list", "SWIFT: DEUTDEFF/HSBCHKHH", 2},
+		{"code with a location digit after a space is detected", "ref BOFAUS3N", 1},
+		{"code with a location digit after an underscore is an identifier fragment", "ref_BOFAUS3N", 0},
+		{"code with a location digit before an underscore is an identifier fragment", "BOFAUS3N_ref", 0},
+		{"swift label far into the input still gives context", strings.Repeat("x ", 30) + "swift: BNPAFRPP", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := NewSWIFTBIC().Scan([]byte(tc.input)); len(got) != tc.want {
+				t.Errorf("Scan(%q) = %+v, want %d findings", tc.input, got, tc.want)
+			}
+		})
+	}
+}

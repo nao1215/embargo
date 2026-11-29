@@ -466,3 +466,44 @@ func TestJPPhoneParenthesizedAreaCode(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyJPPhoneLandlineAreaDigits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		digits string
+		want   JPPhoneType
+	}{
+		{"area code starting 01 is a landline", "0111234567", JPPhoneTypeLandline},
+		{"area code starting 09 outside the blocklist is a landline", "0991234567", JPPhoneTypeLandline},
+		{"area code starting 00 is not a landline", "0011234567", ""},
+		{"area code 090 with ten digits is not a landline", "0901234567", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := classifyJPPhone([]byte(tc.digits), len(tc.digits)); got != tc.want {
+				t.Errorf("classifyJPPhone(%q) = %q, want %q", tc.digits, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsValidLandlinePrefixLength(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		digits string
+		want   bool
+	}{
+		{"three digits form a prefix", "031", true},
+		{"two digits are too short for a prefix", "03", false},
+		{"blocked mobile prefix is rejected", "090", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isValidLandlinePrefix([]byte(tc.digits)); got != tc.want {
+				t.Errorf("isValidLandlinePrefix(%q) = %v, want %v", tc.digits, got, tc.want)
+			}
+		})
+	}
+}

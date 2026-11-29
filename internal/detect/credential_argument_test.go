@@ -1,6 +1,9 @@
 package detect
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCredentialQuotedArgumentsAndSubscripts(t *testing.T) {
 	t.Parallel()
@@ -57,5 +60,28 @@ func TestNextQuote(t *testing.T) {
 		if got := nextQuote([]byte(tt.data), tt.from); got != tt.want {
 			t.Errorf("nextQuote(%q, %d) = %d, want %d", tt.data, tt.from, got, tt.want)
 		}
+	}
+}
+
+func TestArgumentListItemSkipsBlanks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		data string
+		want bool
+	}{
+		{"a quote after an opening parenthesis is an item", `f('x'`, true},
+		{"a tab between the parenthesis and the quote is skipped", "f(\t'x'", true},
+		{"a space between the comma and the quote is skipped", `a, 'x'`, true},
+		{"a quote after a word is not an item", `f x 'x'`, false},
+		{"a quote at the input start is not an item", `'x'`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			open := strings.IndexByte(tc.data, '\'')
+			if got := argumentListItem([]byte(tc.data), open); got != tc.want {
+				t.Errorf("argumentListItem(%q, %d) = %v, want %v", tc.data, open, got, tc.want)
+			}
+		})
 	}
 }

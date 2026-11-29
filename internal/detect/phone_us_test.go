@@ -70,3 +70,58 @@ func TestUSPhoneScoresAndName(t *testing.T) {
 		t.Errorf("country code start: %+v", got)
 	}
 }
+
+func TestUSPhoneAtTruncatedShapes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		input   string
+		wantEnd int
+		wantOK  bool
+	}{
+		{"complete hyphenated number ends after its line", usPhoneFixture, len(usPhoneFixture), true},
+		{"complete parenthesized number ends after its line", "(202) 555-0123", len("(202) 555-0123"), true},
+		{"opening parenthesis with two digits is rejected", "(20", 0, false},
+		{"parenthesized area code alone is rejected", "(202)", 0, false},
+		{"parenthesized area code and exchange without a line are rejected", "(202) 555", 0, false},
+		{"parenthesized number with a two-digit line is rejected", "(202) 555-01", 0, false},
+		{"two digits are rejected", "20", 0, false},
+		{"area code alone is rejected", "202", 0, false},
+		{"area code and exchange without a line are rejected", "202-555", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			end, ok := usPhoneAt([]byte(tc.input), 0)
+			if ok != tc.wantOK || (ok && end != tc.wantEnd) {
+				t.Errorf("usPhoneAt(%q) = %d, %v, want %d, %v", tc.input, end, ok, tc.wantEnd, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestUSPhoneSpans(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		input     string
+		wantStart int
+		wantEnd   int
+	}{
+		{"exchange starting with 2 is a number", "202-255-0123", 0, 12},
+		{"trailing hyphen at the end of input does not continue the number", "202-555-0123-", 0, 12},
+		{"trailing hyphen before a letter does not continue the number", "202-555-0123-x", 0, 12},
+		{"dotted country code is masked with a dotted number", "1.202.555.0123", 0, 14},
+		{"bare country code at the start is masked with the number", "1 202-555-0123", 0, 14},
+		{"country code after a hyphen stays outside", "-1 202-555-0123", 3, 15},
+		{"country code after a dot stays outside", ".1 202-555-0123", 3, 15},
+		{"digit other than 1 before the number is not a country code", "2 202-555-0123", 2, 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := NewUSPhone().Scan([]byte(tc.input))
+			if len(got) != 1 || got[0].Start != tc.wantStart || got[0].End != tc.wantEnd {
+				t.Errorf("Scan(%q) = %+v, want one finding [%d, %d)", tc.input, got, tc.wantStart, tc.wantEnd)
+			}
+		})
+	}
+}

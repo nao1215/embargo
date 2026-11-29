@@ -330,3 +330,39 @@ func TestValueCacheConcurrentEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheableKeyLengthLimitIsInclusive(t *testing.T) {
+	t.Parallel()
+	scanner := NewScanner(WithKinds(KindEmail))
+	for _, tc := range []struct {
+		key  string
+		want bool
+	}{
+		{key: strings.Repeat("k", maxCachedKeyBytes), want: true},
+		{key: strings.Repeat("k", maxCachedKeyBytes+1), want: false},
+	} {
+		if got := cacheableKey(scanner, tc.key); got != tc.want {
+			t.Errorf("cacheableKey(%d bytes) = %v, want %v", len(tc.key), got, tc.want)
+		}
+	}
+}
+
+func TestKeyCacheLimitCountsPendingKeys(t *testing.T) {
+	t.Parallel()
+	var cache keyCache
+	// Distinct keys publish in doubling batches up to 512 published entries;
+	// 511 more stay pending until one of them is stored again.
+	for i := range maxCachedKeys - 1 {
+		cache.store("key"+strconv.Itoa(i), keyResult{})
+	}
+	cache.store("key600", keyResult{})
+	if got := cache.size(); got != maxCachedKeys-1 {
+		t.Fatalf("published size = %d, want %d", got, maxCachedKeys-1)
+	}
+	// One pending key fills the cache; the next one must not be admitted.
+	cache.store("pending", keyResult{})
+	cache.store("rejected", keyResult{})
+	if got := cache.size(); got != maxCachedKeys {
+		t.Fatalf("cache size = %d, want %d", got, maxCachedKeys)
+	}
+}

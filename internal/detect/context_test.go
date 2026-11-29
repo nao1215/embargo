@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -386,5 +387,25 @@ func TestContainsNearMatchesBytesContains(t *testing.T) {
 				t.Fatal("contains", data, sub)
 			}
 		}
+	}
+}
+
+func TestExtractDigitsNearEscapeAtWindowEnd(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		data string
+		want []digitSequence
+	}{
+		{"an encoded separator ending at the window end has no digits", escapedSpace, nil},
+		{"a truncated escape keeps its digit", "%2", []digitSequence{{start: 1, end: 2}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := extractDigitsNear([]byte(tc.data), 0, 30, 1, 2)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("extractDigitsNear(%q) = %v, want %v", tc.data, got, tc.want)
+			}
+		})
 	}
 }

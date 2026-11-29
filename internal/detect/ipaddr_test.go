@@ -512,3 +512,23 @@ func randomRun(rng *rand.Rand, alphabet string, n int) string {
 	}
 	return string(run)
 }
+
+func TestIPAddrProductWordsAndTruncatedEscapes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input string
+		match string
+		count int
+	}{
+		{"version after a product word with an underscore is not an address", "my_agent/5.1.2.3", "", 0},
+		{"version after a product word with a hyphen is not an address", "my-agent/5.1.2.3", "", 0},
+		{"address after an ip path word is an address", "ip/198.51.100.7", "198.51.100.7", 1},
+		{"address before a truncated percent escape is an address", "198.51.100.7 %2", "198.51.100.7", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertScanMatch(t, NewIPAddr(), tc.input, tc.count, tc.match)
+		})
+	}
+}

@@ -328,3 +328,70 @@ func TestKnownFieldOnlyReusesTheSameKey(t *testing.T) {
 		t.Fatalf("cvv value after a status key = %q, %v", masked, err)
 	}
 }
+
+// spelledDetector reports every occurrence of its text.
+type spelledDetector string
+
+func (d spelledDetector) Scan(data []byte) []Finding {
+	var findings []Finding
+	for i := 0; i+len(d) <= len(data); i++ {
+		if string(data[i:i+len(d)]) == string(d) {
+			findings = append(findings, Finding{Kind: "spelled", Start: i, End: i + len(d), Confidence: 1})
+		}
+	}
+	return findings
+}
+
+func TestMaskScalarScansTheExactIntegerOfEveryLeadingDigit(t *testing.T) {
+	t.Parallel()
+	// The detector knows only the integer spelling 900, so a marker proves
+	// that the exact integer of the numeric string was scanned.
+	scanner := NewScanner(WithKinds(), WithDetector(spelledDetector("900")))
+	for _, tc := range []struct {
+		value, want string
+	}{
+		{value: "9e2", want: redactionMarker},
+		{value: "0.9e3", want: redactionMarker},
+		{value: "-9.0e2", want: redactionMarker},
+		{value: "8e2", want: "8e2"},
+		{value: "x9e2", want: "x9e2"},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Parallel()
+			scan := eventScanner{scanner: scanner, remaining: maxScanBytes}
+			if got, err := scan.maskScalar(t.Context(), tc.value, "n"); err != nil || got != tc.want {
+				t.Fatalf("maskScalar(%q) = %q, %v; want %q", tc.value, got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestScalarBudgetFitsAnEmptyValueAfterItsKey(t *testing.T) {
+	t.Parallel()
+	scan := eventScanner{scanner: NewScanner(WithKinds()), remaining: len("key: ")}
+	if got, err := scan.maskScalar(t.Context(), "", "key"); err != nil || got != "" || scan.remaining != 0 {
+		t.Fatalf("maskScalar = %q, %v, remaining %d; want the empty value within an exact budget", got, err, scan.remaining)
+	}
+}
+
+func TestScalarFindingsInTheKeyPrefixAreDropped(t *testing.T) {
+	t.Parallel()
+	prefix := len("key: ")
+	for _, tc := range []struct {
+		name, want string
+		start, end int
+	}{
+		{name: "a finding that ends where the value starts", start: 0, end: prefix, want: "value"},
+		{name: "a finding inside the key", start: 0, end: len("key"), want: "value"},
+		{name: "a finding that crosses into the value", start: 0, end: prefix + 1, want: redactionMarker + "alue"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			scanner := NewScanner(WithKinds(), WithDetector(literalDetector{{Kind: "fixture", Start: tc.start, End: tc.end, Confidence: 1}}))
+			scan := eventScanner{scanner: scanner, remaining: maxScanBytes}
+			if got, err := scan.maskScalar(t.Context(), "value", "key"); err != nil || got != tc.want {
+				t.Fatalf("maskScalar = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}

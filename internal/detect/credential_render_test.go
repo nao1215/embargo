@@ -383,3 +383,211 @@ func TestCredentialJSessionIDPathParameter(t *testing.T) {
 		}
 	}
 }
+
+func TestAssignmentValueBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		data  string
+		key   string
+		want  string
+		start int
+	}{
+		{"a bare marker is the whole value", "password=[REDACTED] next", passwordKeyFixture, credentialMarker, len("password=")},
+		{"a map rendering owns the bytes inside its brackets", "password:map[k:v] next", passwordKeyFixture, "k:v", len("password:")},
+		{"a marker after an Authorization scheme is the whole value", "Authorization: Bearer [REDACTED]", authorizationKey, credentialMarker, len("Authorization:")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			start, end := assignmentValue([]byte(tc.data), tc.start, tc.key, false)
+			if start < 0 || end < start || end > len(tc.data) || tc.data[start:end] != tc.want {
+				t.Fatalf("assignmentValue(%q, %d) = [%d, %d), want %q", tc.data, tc.start, start, end, tc.want)
+			}
+		})
+	}
+}
+
+func TestAssignmentOperatorEndColonRuns(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		data  string
+		start int
+		want  int
+	}{
+		{"Make ::= ends after the equals sign", "k::=v", 2, 4},
+		{"Make :::= ends after the equals sign", "k:::=v", 2, 5},
+		{"four colons before an equals sign are not an operator", "k::::=v", 2, 2},
+		{"a colon run at the input end is not an operator", "k::", 2, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := assignmentOperatorEnd([]byte(tc.data), tc.start); got != tc.want {
+				t.Errorf("assignmentOperatorEnd(%q, %d) = %d, want %d", tc.data, tc.start, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCredentialTypedValueAcceptsNonASCIITypeNames(t *testing.T) {
+	t.Parallel()
+	// The UTF-8 encoding of π ends with the continuation byte 0x80.
+	content, closeByte := credentialTypedValue([]byte("π(secret)"), 0)
+	if content != len("π(") || closeByte != ')' {
+		t.Errorf("credentialTypedValue(π(secret)) = %d %q, want %d ')'", content, closeByte, len("π("))
+	}
+}
+
+func TestCredentialTypeSpaceAtInputStart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		data string
+		at   int
+		want bool
+	}{
+		{"a space after struct at the input start belongs to the type", "struct {", len("struct"), true},
+		{"a space after interface at the input start belongs to the type", "interface {", len("interface"), true},
+		{"a space after another word ends the type", "string {", len("string"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := credentialTypeSpace([]byte(tc.data), tc.at); got != tc.want {
+				t.Errorf("credentialTypeSpace(%q, %d) = %v, want %v", tc.data, tc.at, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCredentialStructValueAtInputStart(t *testing.T) {
+	t.Parallel()
+	data := `struct {A string}{A:"x"}`
+	if got, want := credentialStructValue([]byte(data), len("struct ")), len(`struct {A string}{`); got != want {
+		t.Errorf("credentialStructValue(%q) = %d, want %d after the type braces", data, got, want)
+	}
+}
+
+func TestCompoundOperatorStartEdges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		data string
+		want int
+	}{
+		{"a dot-equals at the input start has no spaced key", ".=", 1},
+		{"PHP's dot-equals after a tab starts at the dot", "$x\t.=", 3},
+		{"PHP's dot-equals after a space starts at the dot", "$x .=", 3},
+		{"a dot-equals glued to a name is not an operator", "$x.=", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			end := len(tc.data) - 1
+			if got := compoundOperatorStart([]byte(tc.data), end); got != tc.want {
+				t.Errorf("compoundOperatorStart(%q, %d) = %d, want %d", tc.data, end, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTypedDeclarationKeySeparators(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		data string
+		want string
+	}{
+		{"a name two bytes before the type is returned", "x string =", "x"},
+		{"a tab between the name and the type separates them", "x\tstring =", "x"},
+		{"two spaces before the separator are skipped", "token string  =", credentialTokenKey},
+		{"a tab before the separator is skipped", "token string\t=", credentialTokenKey},
+		{"a type at the input start has no name", "string =", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			end := len(tc.data) - 1
+			if got := typedDeclarationKey([]byte(tc.data), end, []byte("string")); string(got) != tc.want {
+				t.Errorf("typedDeclarationKey(%q) = %q, want %q", tc.data, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCredentialTypedDeclarationSpacing(t *testing.T) {
+	t.Parallel()
+	scanner := &Credential{}
+	for _, tc := range []struct{ text, want string }{
+		{`var apiToken string  = "opaque12"`, `var apiToken string  = "********"`},
+		{"var apiToken string\t= \"opaque12\"", "var apiToken string\t= \"********\""},
+	} {
+		if got := maskCredentialFindings(tc.text, scanner.Scan([]byte(tc.text))); got != tc.want {
+			t.Errorf("Scan(%q) masked to %q, want %q", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestBracketKeyEdges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		data    string
+		want    string
+		wantNil bool
+	}{
+		{"a bracketed name is the key", "form[token]", credentialTokenKey, false},
+		{"empty brackets have no key", "items[]", "", true},
+		{"a closing bracket at the input end without an opener has no key", "key]", "", true},
+		{"a newline ends the bracketed name", "[x\nkey]", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := bracketKey([]byte(tc.data), len(tc.data))
+			if (got == nil) != tc.wantNil || string(got) != tc.want {
+				t.Errorf("bracketKey(%q) = %q (nil %v), want %q (nil %v)", tc.data, got, got == nil, tc.want, tc.wantNil)
+			}
+		})
+	}
+}
+
+func TestUnquotedSubscript(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		key  string
+		want string
+	}{
+		{"a double-quoted name loses its quotes", `"DB_PASSWORD"`, "DB_PASSWORD"},
+		{"a single-quoted name loses its quotes", `'TOKEN'`, "TOKEN"},
+		{"an empty quoted name stays as written", `""`, `""`},
+		{"mismatched quotes stay as written", `"TOKEN'`, `"TOKEN'`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := unquotedSubscript([]byte(tc.key)); string(got) != tc.want {
+				t.Errorf("unquotedSubscript(%q) = %q, want %q", tc.key, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestQuotedKeyStartBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		data       string
+		want       string
+		wantQuoted bool
+	}{
+		{"a key without an opening quote runs to the input start", `token"`, credentialTokenKey, true},
+		{"a newline ends a key without an opening quote", "x\ntoken\"", credentialTokenKey, true},
+		{"a quoted key loses its quotes", `{"token"`, credentialTokenKey, true},
+		{"an unquoted end is not a quoted key", credentialTokenKey, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, quoted := quotedKey([]byte(tc.data), len(tc.data))
+			if string(got) != tc.want || quoted != tc.wantQuoted {
+				t.Errorf("quotedKey(%q) = %q %v, want %q %v", tc.data, got, quoted, tc.want, tc.wantQuoted)
+			}
+		})
+	}
+}

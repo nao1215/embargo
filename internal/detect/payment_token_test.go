@@ -187,3 +187,15 @@ func TestPaymentTokenDetector_Hints(t *testing.T) {
 		t.Error("Hints() returned empty slice, want at least one hint")
 	}
 }
+
+func TestPaymentTokenPrefixCutAtTheEndOfInput(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{"sk_liv", "key pk_test", "price"} {
+		t.Run(input, func(t *testing.T) {
+			t.Parallel()
+			if got := NewPaymentToken().Scan([]byte(input)); len(got) != 0 {
+				t.Errorf("Scan(%q) = %+v, want none", input, got)
+			}
+		})
+	}
+}
