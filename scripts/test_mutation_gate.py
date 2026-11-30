@@ -106,13 +106,18 @@ class MutationGateTests(unittest.TestCase):
                 gate.check_recorded_evidence()
                 for name, floors in {'a floor above its measurement': {'score': 100.01}, 'a floor below its margin': {'score': 98.99}, 'a coverage floor below its margin': {'coverage': 99.49}}.items():
                     with self.subTest(name):
-                        baseline_path.write_text(json.dumps({'packages': {'.': dict(baseline['packages']['.'], **floors)}}), encoding='utf-8')
-                        with self.assertRaises(ValueError):
+                        candidate = {'.': dict(baseline['packages']['.'], **floors)}
+                        baseline_path.write_text(json.dumps({'packages': candidate}), encoding='utf-8')
+                        # The table matches the candidate, so only the floor interval can fail.
+                        document_path.write_text('<!-- mutation-baseline:start -->\n'+gate.mutation_table(candidate)+'<!-- mutation-baseline:end -->\n', encoding='utf-8')
+                        with self.assertRaisesRegex(ValueError, 'floor is not within'):
                             gate.check_recorded_evidence()
                 baseline_path.write_text(json.dumps(baseline), encoding='utf-8')
+                document_path.write_text('<!-- mutation-baseline:start -->\n'+gate.mutation_table(baseline['packages'])+'<!-- mutation-baseline:end -->\n', encoding='utf-8')
+                gate.check_recorded_evidence()
                 evidence['files'][0]['mutations'][0]['status'] = 'LIVED'
                 evidence_path.write_text(json.dumps(evidence), encoding='utf-8')
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, 'differs from its expression results'):
                     gate.check_recorded_evidence()
 
     def test_document_baseline_rejects_missing_and_stale_rows(self):
