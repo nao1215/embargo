@@ -5,47 +5,59 @@
   "timeout_coefficient": 10,
   "packages": {
     ".": {
-      "score": 96.67,
-      "coverage": 99.84,
+      "score": 95.67,
+      "coverage": 99.34,
+      "measured_score": 96.67,
+      "measured_coverage": 99.84,
       "counts": {
-        "KILLED": 593,
+        "KILLED": 592,
         "LIVED": 21,
         "NOT COVERED": 1,
-        "TIMED OUT": 16
+        "TIMED OUT": 17
       }
     },
     "adapters/grpc": {
-      "score": 100.0,
-      "coverage": 100.0,
+      "score": 99.0,
+      "coverage": 99.5,
+      "measured_score": 100.0,
+      "measured_coverage": 100.0,
       "counts": {
         "KILLED": 5
       }
     },
     "adapters/logrus": {
-      "score": 100.0,
-      "coverage": 100.0,
+      "score": 99.0,
+      "coverage": 99.5,
+      "measured_score": 100.0,
+      "measured_coverage": 100.0,
       "counts": {
         "KILLED": 5
       }
     },
     "adapters/otel": {
-      "score": 100.0,
-      "coverage": 100.0,
+      "score": 99.0,
+      "coverage": 99.5,
+      "measured_score": 100.0,
+      "measured_coverage": 100.0,
       "counts": {
         "KILLED": 73
       }
     },
     "adapters/sentry": {
-      "score": 100.0,
-      "coverage": 72.73,
+      "score": 99.0,
+      "coverage": 72.23,
+      "measured_score": 100.0,
+      "measured_coverage": 72.73,
       "counts": {
         "KILLED": 8,
         "NOT COVERED": 3
       }
     },
     "cmd/embargo": {
-      "score": 98.86,
-      "coverage": 100.0,
+      "score": 97.86,
+      "coverage": 99.5,
+      "measured_score": 98.86,
+      "measured_coverage": 100.0,
       "counts": {
         "KILLED": 333,
         "LIVED": 4,
@@ -53,8 +65,10 @@
       }
     },
     "embargotest": {
-      "score": 95.8,
-      "coverage": 99.31,
+      "score": 94.8,
+      "coverage": 98.81,
+      "measured_score": 95.8,
+      "measured_coverage": 99.31,
       "counts": {
         "KILLED": 272,
         "LIVED": 12,
@@ -63,25 +77,31 @@
       }
     },
     "internal/ascii": {
-      "score": 100.0,
-      "coverage": 100.0,
+      "score": 99.0,
+      "coverage": 99.5,
+      "measured_score": 100.0,
+      "measured_coverage": 100.0,
       "counts": {
         "KILLED": 63
       }
     },
     "internal/detect": {
-      "score": 96.54,
-      "coverage": 97.61,
+      "score": 95.54,
+      "coverage": 97.11,
+      "measured_score": 96.54,
+      "measured_coverage": 97.61,
       "counts": {
-        "KILLED": 2988,
+        "KILLED": 2990,
         "LIVED": 109,
         "NOT COVERED": 77,
-        "TIMED OUT": 54
+        "TIMED OUT": 52
       }
     },
     "internal/output": {
-      "score": 91.14,
-      "coverage": 100.0,
+      "score": 90.14,
+      "coverage": 99.5,
+      "measured_score": 91.14,
+      "measured_coverage": 100.0,
       "counts": {
         "KILLED": 66,
         "LIVED": 7,
@@ -89,8 +109,10 @@
       }
     },
     "internal/saferecord": {
-      "score": 100.0,
-      "coverage": 100.0,
+      "score": 99.0,
+      "coverage": 99.5,
+      "measured_score": 100.0,
+      "measured_coverage": 100.0,
       "counts": {
         "KILLED": 7
       }
