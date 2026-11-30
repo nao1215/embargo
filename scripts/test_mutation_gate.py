@@ -95,7 +95,7 @@ class MutationGateTests(unittest.TestCase):
 
     def test_recorded_scores_cannot_diverge_from_expression_results(self):
         evidence = {'tool': gate.TOOL, 'files': [{'file_name': 'a.go', 'mutations': [{'type': 'CONDITIONALS_BOUNDARY', 'line': 2, 'column': 10, 'status': 'KILLED'}]}], 'source_sha256': {'a.go': 'a'*64}}
-        baseline = {'packages': gate.package_scores(evidence)}
+        baseline = {'packages': gate.package_floors(gate.package_scores(evidence))}
         with tempfile.TemporaryDirectory() as directory:
             baseline_path, evidence_path = Path(directory)/'baseline.json', Path(directory)/'evidence.json'
             baseline_path.write_text(json.dumps(baseline), encoding='utf-8')
@@ -104,13 +104,19 @@ class MutationGateTests(unittest.TestCase):
             document_path.write_text('<!-- mutation-baseline:start -->\n'+gate.mutation_table(baseline['packages'])+'<!-- mutation-baseline:end -->\n', encoding='utf-8')
             with patch.object(gate, 'BASELINE', baseline_path), patch.object(gate, 'EVIDENCE', evidence_path), patch.object(gate, 'DOCUMENT', document_path):
                 gate.check_recorded_evidence()
+                for name, floors in {'a floor above its measurement': {'score': 100.01}, 'a floor below its margin': {'score': 98.99}, 'a coverage floor below its margin': {'coverage': 99.49}}.items():
+                    with self.subTest(name):
+                        baseline_path.write_text(json.dumps({'packages': {'.': dict(baseline['packages']['.'], **floors)}}), encoding='utf-8')
+                        with self.assertRaises(ValueError):
+                            gate.check_recorded_evidence()
+                baseline_path.write_text(json.dumps(baseline), encoding='utf-8')
                 evidence['files'][0]['mutations'][0]['status'] = 'LIVED'
                 evidence_path.write_text(json.dumps(evidence), encoding='utf-8')
                 with self.assertRaises(ValueError):
                     gate.check_recorded_evidence()
 
     def test_document_baseline_rejects_missing_and_stale_rows(self):
-        packages = {'a': {'score': 80, 'coverage': 90, 'counts': {'KILLED': 4, 'LIVED': 1}}}
+        packages = {'a': {'score': 79, 'coverage': 89.5, 'measured_score': 80, 'measured_coverage': 90, 'counts': {'KILLED': 4, 'LIVED': 1}}}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'testing.md'
             with patch.object(gate, 'DOCUMENT', path):
@@ -209,3 +215,35 @@ class MutationGateTests(unittest.TestCase):
                         write(**arguments)
                         with self.assertRaises(ValueError):
                             gate.evidence_from(results)
+
+    def test_floors_sit_a_margin_under_the_measurement_and_only_move_up(self):
+        measured = {
+            'full': {'score': 100.0, 'coverage': 100.0, 'counts': {'KILLED': 5}},
+            'partial': {'score': 96.54, 'coverage': 97.61, 'counts': {'KILLED': 9}},
+            'empty': {'score': 0.4, 'coverage': 0.3, 'counts': {'LIVED': 1}},
+        }
+        floors = gate.package_floors(measured)
+        self.assertEqual({name: (floor['score'], floor['coverage']) for name, floor in floors.items()}, {'full': (99.0, 99.5), 'partial': (95.54, 97.11), 'empty': (0.0, 0.0)})
+        self.assertEqual(floors['partial']['measured_score'], 96.54)
+        self.assertEqual(floors['partial']['counts'], {'KILLED': 9})
+        # A floor recorded earlier above the new measurement minus its margin is kept.
+        later = gate.package_floors(measured, {'partial': {'score': 96.0, 'coverage': 96.0}})
+        self.assertEqual((later['partial']['score'], later['partial']['coverage']), (96.0, 97.11))
+        gate.check_floors(later, measured)
+
+    def test_recording_keeps_higher_floors_and_refuses_a_run_under_them(self):
+        evidence = {'tool': gate.TOOL, 'files': [{'file_name': 'a.go', 'mutations': [{'type': 'CONDITIONALS_BOUNDARY', 'line': 2, 'column': 10, 'status': 'KILLED'}]}], 'source_sha256': {'a.go': 'a'*64}}
+        result = {'tool': gate.TOOL, 'packages': gate.package_scores(evidence)}
+        with tempfile.TemporaryDirectory() as directory:
+            baseline_path, evidence_path, document_path = Path(directory)/'baseline.json', Path(directory)/'evidence.json', Path(directory)/'testing.md'
+            document_path.write_text('<!-- mutation-baseline:start -->\n<!-- mutation-baseline:end -->\n', encoding='utf-8')
+            with patch.object(gate, 'BASELINE', baseline_path), patch.object(gate, 'EVIDENCE', evidence_path), patch.object(gate, 'DOCUMENT', document_path):
+                gate.record(result, evidence)
+                self.assertEqual(json.loads(baseline_path.read_text())['packages']['.']['score'], 99.0)
+                gate.check_recorded_evidence()
+                baseline_path.write_text(json.dumps({'packages': {'.': dict(json.loads(baseline_path.read_text())['packages']['.'], score=99.6)}}), encoding='utf-8')
+                gate.record(result, evidence)
+                self.assertEqual(json.loads(baseline_path.read_text())['packages']['.']['score'], 99.6)
+                lower = {'tool': gate.TOOL, 'packages': {'.': {'score': 99.5, 'coverage': 100.0, 'counts': {'KILLED': 199, 'LIVED': 1}}}}
+                with self.assertRaises(ValueError):
+                    gate.record(lower, evidence)

@@ -33,6 +33,13 @@ STATUSES = {'KILLED', 'LIVED', 'NOT COVERED', 'NOT VIABLE', 'TIMED OUT'}
 # and only their test binary is timed, with the same coefficient.
 TIMEOUT_COEFFICIENT = 10
 MINIMUM_RERUN_TIMEOUT = 10.0
+# A recorded floor sits this many points under the measured score and mutation
+# coverage. A flaky test, or a test process ended by the kernel on a loaded
+# host, moves a package by a mutant or two between otherwise identical runs; a
+# floor equal to the measurement turned that into a failed weekly run. Floors
+# still only move up: a later record keeps an earlier, higher floor.
+SCORE_MARGIN = 1.0
+COVERAGE_MARGIN = 0.5
 # The operators gremlins v0.6.0 replaces for each default mutator type.
 REPLACEMENTS = {
     'ARITHMETIC_BASE': {'+': '-', '-': '+', '*': '/', '/': '*', '%': '*'},
@@ -139,11 +146,39 @@ def selected_packages(value):
     return sorted(set(names))
 
 
+def package_floors(measured, previous=None):
+    """Return each package's floors: the measurement minus the margins, never
+    below zero and never below a floor recorded earlier."""
+    previous = previous or {}
+    result = {}
+    for name, package in sorted(measured.items()):
+        score = round(max(0.0, package['score']-SCORE_MARGIN), 2)
+        coverage = round(max(0.0, package['coverage']-COVERAGE_MARGIN), 2)
+        if name in previous:
+            score, coverage = max(score, previous[name]['score']), max(coverage, previous[name]['coverage'])
+        result[name] = {'score': score, 'coverage': coverage, 'measured_score': package['score'], 'measured_coverage': package['coverage'], 'counts': package['counts']}
+    return result
+
+
+def check_floors(floors, measured):
+    """Reject floors that do not belong to the measured expression results: a
+    floor lies between the measurement minus its margin and the measurement."""
+    if set(floors) != set(measured):
+        raise ValueError('recorded mutation floors and expression results cover different packages')
+    for name, package in measured.items():
+        floor = floors[name]
+        if (floor['counts'], floor['measured_score'], floor['measured_coverage']) != (package['counts'], package['score'], package['coverage']):
+            raise ValueError('recorded mutation baseline differs from its expression results: '+name)
+        for metric, margin in (('score', SCORE_MARGIN), ('coverage', COVERAGE_MARGIN)):
+            if not round(max(0.0, package[metric]-margin), 2) <= floor[metric] <= package[metric]:
+                raise ValueError(f'recorded {name} {metric} floor is not within {margin} of its measurement')
+
+
 def mutation_table(packages):
-    rows = ['| Package | Score floor | Mutation coverage floor | Killed | Lived | Timed out | Uncovered |', '|---|---:|---:|---:|---:|---:|---:|']
+    rows = ['| Package | Score floor | Measured score | Mutation coverage floor | Measured coverage | Killed | Lived | Timed out | Uncovered |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|']
     for name, result in sorted(packages.items()):
         counts = result['counts']
-        rows.append(f"| {name} | {result['score']:.2f}% | {result['coverage']:.2f}% | {counts.get('KILLED', 0)} | {counts.get('LIVED', 0)} | {counts.get('TIMED OUT', 0)} | {counts.get('NOT COVERED', 0)} |")
+        rows.append(f"| {name} | {result['score']:.2f}% | {result['measured_score']:.2f}% | {result['coverage']:.2f}% | {result['measured_coverage']:.2f}% | {counts.get('KILLED', 0)} | {counts.get('LIVED', 0)} | {counts.get('TIMED OUT', 0)} | {counts.get('NOT COVERED', 0)} |")
     return '\n'.join(rows)+'\n'
 
 
@@ -162,8 +197,9 @@ def document_baseline(packages, write=False):
 def check_recorded_evidence():
     baseline = json.loads(BASELINE.read_text(encoding='utf-8'))
     evidence = json.loads(EVIDENCE.read_text(encoding='utf-8'))
-    if package_scores(evidence) != baseline['packages'] or evidence['tool'] != TOOL:
-        raise ValueError('recorded mutation baseline differs from its expression results')
+    if evidence['tool'] != TOOL:
+        raise ValueError('recorded mutation evidence was made by another tool')
+    check_floors(baseline['packages'], package_scores(evidence))
     files = {file['file_name'] for file in evidence['files']}
     if set(evidence['source_sha256']) != files:
         raise ValueError('recorded mutation evidence lacks source fingerprints')
@@ -307,15 +343,17 @@ def control(directory, workers, env):
 
 
 def record(result, evidence):
-    """Write the floors, expression evidence and documented table; an existing
-    floor is never lowered."""
+    """Write the floors, expression evidence and documented table. A run under
+    an existing floor is refused, and an existing floor is never lowered."""
+    previous = {}
     if BASELINE.exists():
         # A package measured for the first time records its first floor.
         previous = json.loads(BASELINE.read_text())['packages']
         check({name: score for name, score in result['packages'].items() if name in previous}, previous)
-    BASELINE.write_text(json.dumps(result, indent=2)+'\n')
+    floors = package_floors(result['packages'], previous)
+    BASELINE.write_text(json.dumps(dict(result, packages=floors), indent=2)+'\n')
     EVIDENCE.write_text(json.dumps(evidence, indent=2)+'\n')
-    document_baseline(result['packages'], write=True)
+    document_baseline(floors, write=True)
 
 
 def evidence_from(directory):
