@@ -24,6 +24,19 @@ class MutationGateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.measurement_from_log(text)
 
+    def test_source_fingerprints_tell_a_changed_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'internal').mkdir()
+            (root/'a.go').write_text('package a\n', encoding='utf-8')
+            (root/'internal'/'b.go').write_text('package b\n', encoding='utf-8')
+            (root/'notes.txt').write_text('not Go\n', encoding='utf-8')
+            before = gate.source_fingerprints(root)
+            self.assertEqual(set(before), {'a.go', 'internal/b.go'})
+            self.assertEqual(gate.source_fingerprints(root, {'a.go'}), {'a.go': before['a.go']})
+            (root/'a.go').write_text('package a // changed\n', encoding='utf-8')
+            self.assertNotEqual(gate.source_fingerprints(root, {'a.go'}), {'a.go': before['a.go']})
+
     def test_every_root_package_is_mutated(self):
         listed = subprocess.check_output(['go', 'list', '-buildvcs=false', '-f', '{{.Dir}}', './...'], cwd=gate.ROOT, text=True).split()
         listed = {Path(path).relative_to(gate.ROOT).as_posix() for path in listed} - {'.', 'cmd/embargo'}

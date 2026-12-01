@@ -179,7 +179,7 @@ The [mutation log](performance/mutation.txt), [fuzz log](performance/fuzz.txt) a
 
 The coverage gate measures root-module packages from `go list ./...`, including internal detectors and embargotest. Integration tests contribute coverage for those packages; nested test-tool and adapter modules do not enter the denominator. `scripts/merge_coverage.py --root-module root.cover properties.cover` enforces that scope, and CI requires at least 97%. Neither a coverage percentage nor a mutation score proves that arbitrary secrets cannot leak.
 
-`make mutation MUTATION_FLAGS=--matrix` attributes kills to individual root-module tests. Tests in the nested `tests` module and the adapter modules are not in that table, because gomagi runs the tests of the mutated package. Equality-boundary changes that cannot alter the externally observable result remain equivalent survivors.
+`make mutation MUTATION_FLAGS=--matrix` attributes kills to individual tests of the mutated package, in the root run and in each adapter module's run. Tests in the nested `tests` module are not in that table, because the gate never runs that module. Equality-boundary changes that cannot alter the externally observable result remain equivalent survivors.
 
 ## Technique scope
 

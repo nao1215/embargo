@@ -179,8 +179,9 @@ func TestTestingMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	var snapshot struct {
-		Date string `json:"date"`
-		Fuzz []struct {
+		Date         string `json:"date"`
+		MutationTool string `json:"mutation_tool"`
+		Fuzz         []struct {
 			Target           string `json:"target"`
 			Executions       int    `json:"executions"`
 			SecondsRequested int    `json:"seconds_requested"`
@@ -189,7 +190,6 @@ func TestTestingMetrics(t *testing.T) {
 		TotalStatements            int     `json:"total_statements"`
 		Efficacy                   float64 `json:"efficacy"`
 		MutatorCoverage            float64 `json:"mutator_coverage"`
-		MutationTool               string  `json:"mutation_tool"`
 		MutationTimeoutCoefficient int     `json:"mutation_timeout_coefficient"`
 		MutationWorkers            int     `json:"mutation_workers"`
 		Mutation                   struct {

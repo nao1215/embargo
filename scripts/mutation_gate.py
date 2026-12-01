@@ -177,6 +177,13 @@ def gomagi_command(workers, patterns, destination, diff=None, matrix=False):
     return command+['--', *patterns]
 
 
+def source_fingerprints(root, names=None):
+    """Return the SHA-256 of each Go source under root, or of the named ones,
+    keyed by its path relative to root."""
+    paths = [root/name for name in names] if names is not None else [path for path in root.rglob('*.go') if '.git' not in path.relative_to(root).parts]
+    return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths if path.is_file()}
+
+
 def run_gomagi(module, patterns, destination, workers, env, diff=None, matrix=False):
     subprocess.run(gomagi_command(workers, patterns, destination, diff, matrix), cwd=module, env=env, check=True)
     if not destination.exists():
@@ -280,6 +287,9 @@ def main():
     listed = {Path(path).relative_to(ROOT).as_posix() for path in listed} - {'.', COMMAND}
     if listed != set(PACKAGES):
         raise ValueError('root packages changed; list every package in PACKAGES')
+    # The fingerprints are taken before the runs, so the evidence describes
+    # the bytes gomagi measured; a source that changes meanwhile fails the run.
+    measured = source_fingerprints(ROOT)
     files = []
     patterns = root_patterns(wanted)
     if patterns:
@@ -302,7 +312,10 @@ def main():
         return
     # The expression results with the fingerprints of the measured source let
     # --record-from take the floors from this run's artifact.
-    evidence = {'tool': TOOL, 'files': files, 'source_sha256': {file['file_name']: hashlib.sha256((ROOT/file['file_name']).read_bytes()).hexdigest() for file in files}}
+    names = {file['file_name'] for file in files}
+    if names - set(measured) or source_fingerprints(ROOT, names) != {name: measured[name] for name in names}:
+        raise ValueError('a measured source changed during the mutation run')
+    evidence = {'tool': TOOL, 'files': files, 'source_sha256': {name: measured[name] for name in sorted(names)}}
     (output/'evidence.json').write_text(json.dumps(evidence, indent=2)+'\n')
     if args.record:
         record(result, evidence)
