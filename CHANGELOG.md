@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The mutation gate runs gomagi instead of gremlins and records new per-package floors with it, since its mutants differ; `make mutation MUTATION_FLAGS=--matrix` replaces `scripts/mutation_attribution.py` for attributing kills to tests.
+
 ## [0.21.0] - 2026-11-26
 
 ### Changed

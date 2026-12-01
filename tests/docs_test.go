@@ -189,6 +189,7 @@ func TestTestingMetrics(t *testing.T) {
 		TotalStatements            int     `json:"total_statements"`
 		Efficacy                   float64 `json:"efficacy"`
 		MutatorCoverage            float64 `json:"mutator_coverage"`
+		MutationTool               string  `json:"mutation_tool"`
 		MutationTimeoutCoefficient int     `json:"mutation_timeout_coefficient"`
 		MutationWorkers            int     `json:"mutation_workers"`
 		Mutation                   struct {
@@ -211,7 +212,15 @@ func TestTestingMetrics(t *testing.T) {
 			t.Fatal("invalid fuzz measurement")
 		}
 	}
-	text := fmt.Sprintf("Measured %s; retained snapshot with source-log hashes.\n\n| Measurement | Result | Conditions |\n|---|---|---|\n| Statement coverage | %.1f%% (%d/%d) | Root and integration suites combined |\n| Mutation score | %.2f%% | gremlins v0.6.0, root tests, %d workers, %dx timeout |\n| Mutations | %d killed, %d lived, %d uncovered, %d timed out | Timeouts do not count as killed |\n| Mutation coverage | %.2f%% | Mutated statements exercised by root tests |\n| Fuzzing | %d targets, %d executions | 10 seconds per target |\n", snapshot.Date, 100*float64(snapshot.CoveredStatements)/float64(snapshot.TotalStatements), snapshot.CoveredStatements, snapshot.TotalStatements, snapshot.Efficacy, snapshot.MutationWorkers, snapshot.MutationTimeoutCoefficient, snapshot.Mutation.Killed, snapshot.Mutation.Lived, snapshot.Mutation.Uncovered, snapshot.Mutation.TimedOut, snapshot.MutatorCoverage, len(snapshot.Fuzz), executions)
+	if snapshot.MutationTool == "" {
+		t.Fatal("the mutation measurement names no tool")
+	}
+	// gremlins measurements record their timeout coefficient; gomagi has none.
+	conditions := fmt.Sprintf("%s, root tests, %d workers", snapshot.MutationTool, snapshot.MutationWorkers)
+	if snapshot.MutationTimeoutCoefficient > 0 {
+		conditions += fmt.Sprintf(", %dx timeout", snapshot.MutationTimeoutCoefficient)
+	}
+	text := fmt.Sprintf("Measured %s; retained snapshot with source-log hashes.\n\n| Measurement | Result | Conditions |\n|---|---|---|\n| Statement coverage | %.1f%% (%d/%d) | Root and integration suites combined |\n| Mutation score | %.2f%% | %s |\n| Mutations | %d killed, %d lived, %d uncovered, %d timed out | Timeouts do not count as killed |\n| Mutation coverage | %.2f%% | Mutated statements exercised by root tests |\n| Fuzzing | %d targets, %d executions | 10 seconds per target |\n", snapshot.Date, 100*float64(snapshot.CoveredStatements)/float64(snapshot.TotalStatements), snapshot.CoveredStatements, snapshot.TotalStatements, snapshot.Efficacy, conditions, snapshot.Mutation.Killed, snapshot.Mutation.Lived, snapshot.Mutation.Uncovered, snapshot.Mutation.TimedOut, snapshot.MutatorCoverage, len(snapshot.Fuzz), executions)
 	syncDocTable(t, "../doc/testing.md", "testing-metrics", text)
 	summary := fmt.Sprintf("Coverage %.1f%% · mutation score %.2f%% · %d fuzz targets, %d executions.\n", 100*float64(snapshot.CoveredStatements)/float64(snapshot.TotalStatements), snapshot.Efficacy, len(snapshot.Fuzz), executions)
 	syncReadmeTable(t, "testing-metrics", summary)

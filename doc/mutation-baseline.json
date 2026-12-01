@@ -1,28 +1,28 @@
 {
-  "tool": "github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0",
-  "workers": 2,
+  "tool": "github.com/nao1215/gomagi",
+  "workers": 4,
   "gomaxprocs": 2,
-  "timeout_coefficient": 10,
   "packages": {
     ".": {
-      "score": 95.67,
-      "coverage": 99.34,
-      "measured_score": 96.67,
-      "measured_coverage": 99.84,
+      "score": 93.3,
+      "coverage": 99.5,
+      "measured_score": 94.3,
+      "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 592,
-        "LIVED": 21,
-        "NOT COVERED": 1,
-        "TIMED OUT": 17
+        "KILLED": 756,
+        "LIVED": 46,
+        "NOT VIABLE": 2,
+        "TIMED OUT": 5
       }
     },
     "adapters/grpc": {
-      "score": 99.0,
+      "score": 59.0,
       "coverage": 99.5,
-      "measured_score": 100.0,
+      "measured_score": 60.0,
       "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 5
+        "KILLED": 3,
+        "LIVED": 2
       }
     },
     "adapters/logrus": {
@@ -35,45 +35,45 @@
       }
     },
     "adapters/otel": {
-      "score": 99.0,
+      "score": 85.42,
       "coverage": 99.5,
-      "measured_score": 100.0,
+      "measured_score": 86.42,
       "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 73
+        "KILLED": 70,
+        "LIVED": 11
       }
     },
     "adapters/sentry": {
-      "score": 99.0,
-      "coverage": 72.23,
-      "measured_score": 100.0,
-      "measured_coverage": 72.73,
+      "score": 87.24,
+      "coverage": 99.5,
+      "measured_score": 88.24,
+      "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 8,
-        "NOT COVERED": 3
+        "KILLED": 15,
+        "LIVED": 2
       }
     },
     "cmd/embargo": {
-      "score": 97.86,
+      "score": 95.02,
       "coverage": 99.5,
-      "measured_score": 98.86,
+      "measured_score": 96.02,
       "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 333,
-        "LIVED": 4,
-        "TIMED OUT": 14
+        "KILLED": 414,
+        "LIVED": 18,
+        "TIMED OUT": 20
       }
     },
     "embargotest": {
-      "score": 94.8,
-      "coverage": 98.81,
-      "measured_score": 95.8,
-      "measured_coverage": 99.31,
+      "score": 93.4,
+      "coverage": 99.5,
+      "measured_score": 94.4,
+      "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 272,
-        "LIVED": 12,
-        "NOT COVERED": 2,
-        "TIMED OUT": 2
+        "KILLED": 327,
+        "LIVED": 20,
+        "TIMED OUT": 10
       }
     },
     "internal/ascii": {
@@ -82,39 +82,41 @@
       "measured_score": 100.0,
       "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 63
+        "KILLED": 70
       }
     },
     "internal/detect": {
-      "score": 95.54,
-      "coverage": 97.11,
-      "measured_score": 96.54,
-      "measured_coverage": 97.61,
+      "score": 93.01,
+      "coverage": 99.38,
+      "measured_score": 94.01,
+      "measured_coverage": 99.88,
       "counts": {
-        "KILLED": 2990,
-        "LIVED": 109,
-        "NOT COVERED": 77,
-        "TIMED OUT": 52
+        "KILLED": 3732,
+        "LIVED": 245,
+        "NOT COVERED": 5,
+        "NOT VIABLE": 3,
+        "TIMED OUT": 116
       }
     },
     "internal/output": {
-      "score": 90.14,
+      "score": 83.85,
       "coverage": 99.5,
-      "measured_score": 91.14,
+      "measured_score": 84.85,
       "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 66,
-        "LIVED": 7,
-        "TIMED OUT": 6
+        "KILLED": 80,
+        "LIVED": 15,
+        "TIMED OUT": 4
       }
     },
     "internal/saferecord": {
-      "score": 99.0,
+      "score": 79.0,
       "coverage": 99.5,
-      "measured_score": 100.0,
+      "measured_score": 80.0,
       "measured_coverage": 100.0,
       "counts": {
-        "KILLED": 7
+        "KILLED": 8,
+        "LIVED": 2
       }
     }
   }

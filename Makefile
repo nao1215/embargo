@@ -54,8 +54,8 @@ properties: ## Run property and API contract tests
 	go -C tests test ./...
 # Two CPUs per mutation worker, at most eight workers (two on a 4-CPU runner).
 MUTATION_WORKERS ?= $(shell python3 -c 'import os; print(min(8, max(1, os.cpu_count()//2)))')
-mutation: ## Mutate root module packages with gremlins
-	python3 scripts/mutation_gate.py --workers $(MUTATION_WORKERS) --test-cpu 2 $(if $(MUTATION_PACKAGES),--packages $(MUTATION_PACKAGES))
+mutation: ## Mutate root and adapter packages with gomagi and check the floors
+	python3 scripts/mutation_gate.py --workers $(MUTATION_WORKERS) --test-cpu 2 $(if $(MUTATION_PACKAGES),--packages $(MUTATION_PACKAGES)) $(MUTATION_FLAGS)
 BASE ?= origin/main
 mutation-diff: ## Mutate lines changed since BASE and list survivors
 	python3 scripts/mutation_gate.py --workers $(MUTATION_WORKERS) --test-cpu 2 --diff $(BASE)
@@ -82,11 +82,9 @@ accuracy accuracy-doc: credential-accuracy ## Regenerate precision and recall fr
 benchmark-doc: ## Run and publish reproducible benchmark samples
 	python3 scripts/benchmark_docs.py
 
-DOC_MUTATION_TIMEOUT ?= 10
-
 .PHONY: testing-doc
 testing-doc: ## Publish completed measurement logs (DOC_COVERAGE, DOC_MUTATION, DOC_FUZZ, DOC_COMMIT)
-	python3 scripts/testing_docs.py --coverage "$(DOC_COVERAGE)" --mutation "$(DOC_MUTATION)" --fuzz "$(DOC_FUZZ)" --mutation-timeout-coefficient "$(DOC_MUTATION_TIMEOUT)"
+	python3 scripts/testing_docs.py --coverage "$(DOC_COVERAGE)" --mutation "$(DOC_MUTATION)" --fuzz "$(DOC_FUZZ)"
 
 .PHONY: doc-figures
 doc-figures: ## Regenerate figures from measured data

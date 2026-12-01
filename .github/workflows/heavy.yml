@@ -19,8 +19,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: tests/go.sum
-      - run: make mutation > mutation.txt 2>&1
-      - run: python3 scripts/mutation_attribution.py --output attribution.json
+      - uses: nao1215/setup-gomagi@9477e2d6387b7f41b36c6ec184284d5c1b5a9676 # v0.1.0
+      # --matrix lists, per package, the mutants each test kills and the ones
+      # no other test kills, which attributes kills to assertion techniques.
+      - run: make mutation MUTATION_FLAGS=--matrix > mutation.txt 2>&1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -28,7 +30,6 @@ jobs:
           path: |
             mutation.txt
             mutation-results/
-            attribution.json
   scaling:
     runs-on: ubuntu-latest
     timeout-minutes: 30

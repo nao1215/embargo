@@ -14,7 +14,6 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--coverage", type=pathlib.Path, required=True)
 parser.add_argument("--mutation", type=pathlib.Path, required=True)
 parser.add_argument("--fuzz", type=pathlib.Path, required=True)
-parser.add_argument("--mutation-timeout-coefficient", type=int, default=10)
 parser.add_argument("--mutation-workers", type=int, default=2)
 args = parser.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
@@ -42,7 +41,7 @@ snapshot = {
     "total_statements": sum(int(fields[1]) for fields in coverage),
     "mutation": measurement['mutation'],
     "efficacy": measurement['efficacy'],
-    "mutation_timeout_coefficient": args.mutation_timeout_coefficient,
+    "mutation_tool": "gomagi",
     "mutation_workers": args.mutation_workers,
     "mutator_coverage": measurement['mutator_coverage'],
     "fuzz": fuzz_runs,

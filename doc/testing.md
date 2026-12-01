@@ -25,32 +25,32 @@ The testing summary is a dated measurement. After completing `make mutation > mu
 make testing-doc DOC_COVERAGE=coverage.out DOC_MUTATION=mutation.log DOC_FUZZ=fuzz.log
 ```
 
-The timeout coefficient defaults to 10; set DOC_MUTATION_TIMEOUT to the actual value if you used a different gremlins timeout. This value and the two-worker count are recorded alongside the result.
+The mutation tool and the two-worker count are recorded alongside the result.
 
 The generator rejects incomplete mutation/fuzz runs and records source-log hashes. Commit the generated JSON, detail pages, figures and README together. Run the benchmark publication separately, after other intentional CPU workloads have finished.
 
 ## Package mutation gate
 
-`make mutation` runs [Gremlins v0.6.0](https://github.com/go-gremlins/gremlins/releases/tag/v0.6.0) through the tools module; the root module has no tool dependency. The scheduled/manual heavy workflow checks every root package and the audit command, one gremlins run per package so each timeout is ten times that package's own test time; `make mutation` uses up to eight workers (two on a 4-CPU runner) with GOMAXPROCS=2 each, a 4 GiB address-space cap that turns runaway allocation into a fast out-of-memory failure, and EMBARGO_MUTATION=1 to skip the README compile check, whose examples' Output assertions still run. It rejects scores or mutation coverage below [the recorded package floors](mutation-baseline.json). Every package is compared before the gate fails, so one run lists all packages under their floors; `make mutation MUTATION_PACKAGES=internal/detect,.` measures and checks only the listed packages, which cannot be recorded as a baseline. gremlins times the build of each mutated package together with its tests, so a mutant compiled while other workers hold the CPU can time out without being slower. The wrapper therefore rebuilds every timed-out mutant alone, with the same operator replacement supplied through a Go build overlay, and times only its test binary against ten times the unmutated binary's run (at least 10 s). A mutant that fails is killed, one that passes lived, and one that still times out, such as a loop whose counter now moves away from its bound, stays timed out. A runaway mutant can end as out of memory or as a timeout depending on load, so persistent timeouts count as detected: score = (killed + timed out) / (killed + lived + timed out). Mutation coverage divides that executed count by executed plus uncovered mutants. The older dated summary below uses the tool's killed / (killed + lived) efficacy; it is not the new gate's denominator.
+`make mutation` runs [gomagi](https://github.com/nao1215/gomagi), which must be on PATH (`go install github.com/nao1215/gomagi/cmd/gomagi@latest`; CI installs it with setup-gomagi); the root module has no tool dependency. It mutates every root package and the audit command in one gomagi run, then each adapter module in its own run, with up to eight workers (two on a 4-CPU runner), GOMAXPROCS=2 for each test process and EMBARGO_MUTATION=1 to skip the README compile check, whose examples' Output assertions still run. gomagi stops a test process that holds more than 4 GiB and counts its mutant as killed, so runaway allocation fails fast. A package whose tests fail without any mutant fails the run. The gate rejects scores or mutation coverage below [the recorded package floors](mutation-baseline.json). Every package is compared before the gate fails, so one run lists all packages under their floors; `make mutation MUTATION_PACKAGES=internal/detect,.` measures and checks only the listed packages, which cannot be recorded as a baseline. A mutant that still runs after gomagi's time limit, such as a loop whose counter now moves away from its bound, is timed out; persistent timeouts count as detected: score = (killed + timed out) / (killed + lived + timed out). Mutation coverage divides that executed count by executed plus uncovered mutants. The older dated summary below uses the tool's killed / (killed + lived) efficacy; it is not the gate's denominator.
 
-`make mutation-diff BASE=origin/main` mutates only lines changed since BASE and lists surviving, timed-out and uncovered mutants on them; it checks no floors and is meant for work in progress. Every run first verifies a known killed expression and a known surviving expression, then compares all measured expression coordinates with a fresh dry-run inventory. The wrapper clears the Go test cache after inventory collection so the campaign timeout comes from an actual test run. This prevents missing files, truncated reports or a failing test launcher from creating a passing score. v0.6.0 mispasses its own --test-cpu flag, so the wrapper sets GOMAXPROCS instead. Its nested package-main mapping is also incorrect; the audit command runs as a temporary root module with the same command source, tests and scanner snapshot. It also mutates files that build constraints leave out, which no test on the running platform can execute, so the wrapper excludes the non-test files that go list reports as ignored there; Windows-only command sources are exercised by the Windows unit tests instead. No third-party source is patched.
+`make mutation-diff BASE=origin/main` mutates only lines changed since BASE and lists surviving, timed-out and uncovered mutants on them; it checks no floors and is meant for work in progress. `make mutation MUTATION_FLAGS=--matrix`, as the heavy workflow runs it, also prints for each package how many mutants each test kills and how many no other test kills, which attributes kills to individual tests of the mutated package, such as the bitmap oracle, adversarial, snapshot, fuzz seed and Quint replay tests.
 
-[Recorded expression outcomes and source fingerprints](performance/mutation-baseline.json) support the baseline; `python3 scripts/mutation_gate.py --check-evidence` rejects a mismatch between those outcomes and the package scores. Reports from future full runs are uploaded as workflow artifacts. Record floors with `python3 scripts/mutation_gate.py --record-from DIR`, where DIR is the mutation-results directory of the heavy workflow's mutation-evidence artifact, after reviewing that complete run; a complete run writes evidence.json with the fingerprint of every mutated source, and results whose fingerprints differ from the checkout are rejected. gremlins counts any go test exit status 1 as a kill, so a local run on a host under memory pressure can report kills that do not reproduce and record floors a clean runner cannot reach; `--record` measures locally and is for a quiet machine only. A recorded floor is the measurement minus 1.0 point of score and 0.5 point of mutation coverage, never below zero: a flaky test, or a test process the kernel ends on a loaded host, shifts a package by a mutant or two between runs of the same source, and a floor equal to the measurement turned that into a failed weekly run. Both commands refuse to record a run under an existing floor and keep an earlier floor when it is higher, so floors only move up, and `--check-evidence` requires every floor to lie between its measurement minus the margin and the measurement. Surviving equivalent comparisons, capacity changes and defensive branches are retained as survivors, never relabeled as kills.
+[Recorded expression outcomes and source fingerprints](performance/mutation-baseline.json) support the baseline; `python3 scripts/mutation_gate.py --check-evidence` rejects a mismatch between those outcomes and the package scores, and floors or outcomes another tool recorded. Reports from full runs are uploaded as workflow artifacts. Record floors with `python3 scripts/mutation_gate.py --record-from DIR`, where DIR is the mutation-results directory of the heavy workflow's mutation-evidence artifact, after reviewing that complete run; a complete run writes evidence.json with the fingerprint of every mutated source, and results whose fingerprints differ from the checkout are rejected. `--record` measures locally and is for a quiet machine only. A recorded floor is the measurement minus 1.0 point of score and 0.5 point of mutation coverage, never below zero: a flaky test, or a test process the kernel ends on a loaded host, shifts a package by a mutant or two between runs of the same source, and a floor equal to the measurement turned that into a failed weekly run. Both commands refuse to record a run under an existing floor and keep an earlier floor when it is higher, so floors only move up, and `--check-evidence` requires every floor to lie between its measurement minus the margin and the measurement. Floors recorded by another tool are replaced rather than compared, because its mutants differ. Surviving equivalent comparisons, capacity changes and defensive branches are retained as survivors, never relabeled as kills.
 
 <!-- mutation-baseline:start -->
 | Package | Score floor | Measured score | Mutation coverage floor | Measured coverage | Killed | Lived | Timed out | Uncovered |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| . | 95.67% | 96.67% | 99.34% | 99.84% | 592 | 21 | 17 | 1 |
-| adapters/grpc | 99.00% | 100.00% | 99.50% | 100.00% | 5 | 0 | 0 | 0 |
+| . | 93.30% | 94.30% | 99.50% | 100.00% | 756 | 46 | 5 | 0 |
+| adapters/grpc | 59.00% | 60.00% | 99.50% | 100.00% | 3 | 2 | 0 | 0 |
 | adapters/logrus | 99.00% | 100.00% | 99.50% | 100.00% | 5 | 0 | 0 | 0 |
-| adapters/otel | 99.00% | 100.00% | 99.50% | 100.00% | 73 | 0 | 0 | 0 |
-| adapters/sentry | 99.00% | 100.00% | 72.23% | 72.73% | 8 | 0 | 0 | 3 |
-| cmd/embargo | 97.86% | 98.86% | 99.50% | 100.00% | 333 | 4 | 14 | 0 |
-| embargotest | 94.80% | 95.80% | 98.81% | 99.31% | 272 | 12 | 2 | 2 |
-| internal/ascii | 99.00% | 100.00% | 99.50% | 100.00% | 63 | 0 | 0 | 0 |
-| internal/detect | 95.54% | 96.54% | 97.11% | 97.61% | 2990 | 109 | 52 | 77 |
-| internal/output | 90.14% | 91.14% | 99.50% | 100.00% | 66 | 7 | 6 | 0 |
-| internal/saferecord | 99.00% | 100.00% | 99.50% | 100.00% | 7 | 0 | 0 | 0 |
+| adapters/otel | 85.42% | 86.42% | 99.50% | 100.00% | 70 | 11 | 0 | 0 |
+| adapters/sentry | 87.24% | 88.24% | 99.50% | 100.00% | 15 | 2 | 0 | 0 |
+| cmd/embargo | 95.02% | 96.02% | 99.50% | 100.00% | 414 | 18 | 20 | 0 |
+| embargotest | 93.40% | 94.40% | 99.50% | 100.00% | 327 | 20 | 10 | 0 |
+| internal/ascii | 99.00% | 100.00% | 99.50% | 100.00% | 70 | 0 | 0 | 0 |
+| internal/detect | 93.01% | 94.01% | 99.38% | 99.88% | 3732 | 245 | 116 | 5 |
+| internal/output | 83.85% | 84.85% | 99.50% | 100.00% | 80 | 15 | 4 | 0 |
+| internal/saferecord | 79.00% | 80.00% | 99.50% | 100.00% | 8 | 2 | 0 | 0 |
 <!-- mutation-baseline:end -->
 
 ## Coverage triage and changed statements
@@ -125,7 +125,7 @@ Malformed nested paths, quoted credentials and split stream frames. Tests: [fuzz
 
 ### Mutation testing
 
-Assertions that execute changed logic without detecting it. Tests: [mutation_attribution](../scripts/mutation_attribution.py). CI: `heavy:mutation`.
+Assertions that execute changed logic without detecting it. Tests: [mutation_gate](../scripts/mutation_gate.py). CI: `heavy:mutation`.
 
 <a id="real-logger-and-sdk-output"></a>
 
@@ -175,11 +175,11 @@ Measured 2026-11-17; retained snapshot with source-log hashes.
 
 ## Measurement scope and limits
 
-The [mutation log](performance/mutation.txt), [fuzz log](performance/fuzz.txt) and [combined coverage profile](performance/coverage.txt) support the dated summary above. Their content hashes are recorded in testing-metrics.json. This snapshot is retained evidence, not a measurement of every subsequent edit. Gremlins used two workers and GOMAXPROCS=4. Timeouts do not count as kills; root-test instrumentation does not cover every nested-module and child-process path. Mutation coverage is narrower than combined statement coverage.
+The [mutation log](performance/mutation.txt), [fuzz log](performance/fuzz.txt) and [combined coverage profile](performance/coverage.txt) support the dated summary above. Their content hashes are recorded in testing-metrics.json. This snapshot is retained evidence, not a measurement of every subsequent edit. It was measured with gremlins v0.6.0, two workers and GOMAXPROCS=4, before the gate moved to gomagi. Timeouts do not count as kills; root-test instrumentation does not cover every nested-module and child-process path. Mutation coverage is narrower than combined statement coverage.
 
 The coverage gate measures root-module packages from `go list ./...`, including internal detectors and embargotest. Integration tests contribute coverage for those packages; nested test-tool and adapter modules do not enter the denominator. `scripts/merge_coverage.py --root-module root.cover properties.cover` enforces that scope, and CI requires at least 97%. Neither a coverage percentage nor a mutation score proves that arbitrary secrets cannot leak.
 
-Use `scripts/mutation_attribution.py --output /tmp/mutation-attribution.json` to replay selected expression changes separately against bitmap, adversarial, snapshot, fuzz seed, model, metamorphic and oracle assertions. The tool first requires every unmodified test group to pass and restores each mutation before the next probe. Equality-boundary changes that cannot alter the externally observable result remain equivalent survivors; focused probes are not a substitute for the scheduled full mutation run.
+`make mutation MUTATION_FLAGS=--matrix` attributes kills to individual root-module tests. Tests in the nested `tests` module and the adapter modules are not in that table, because gomagi runs the tests of the mutated package. Equality-boundary changes that cannot alter the externally observable result remain equivalent survivors.
 
 ## Technique scope
 
