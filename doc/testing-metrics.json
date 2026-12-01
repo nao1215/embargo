@@ -11,6 +11,7 @@
     "skipped": 0
   },
   "efficacy": 89.18,
+  "mutation_tool": "gremlins v0.6.0",
   "mutation_timeout_coefficient": 10,
   "mutation_workers": 2,
   "mutator_coverage": 94.35,

@@ -123,12 +123,12 @@
     "name": "Mutation testing",
     "bug": "Assertions that execute changed logic without detecting it",
     "paths": [
-      "scripts/mutation_attribution.py"
+      "scripts/mutation_gate.py"
     ],
     "ci": "heavy:mutation",
     "commands": [
       "make mutation",
-      "scripts/mutation_attribution.py"
+      "MUTATION_FLAGS=--matrix"
     ],
     "summary": "Assertions missing changed logic",
     "anchor": "mutation-testing"

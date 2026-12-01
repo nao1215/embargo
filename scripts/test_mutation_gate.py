@@ -2,7 +2,6 @@
 import contextlib
 import io
 import subprocess
-import sys
 import unittest
 import json
 from pathlib import Path
@@ -12,10 +11,8 @@ import mutation_gate as gate
 
 
 class MutationGateTests(unittest.TestCase):
-    def test_project_publication_excludes_calibration_and_requires_completion(self):
-        control = 'Mutation testing completed\nKilled: 2, Lived: 1, Not covered: 0\nTimed out: 0, Not viable: 0, Skipped: 0\nTest efficacy: 66.67%\nMutator coverage: 100.00%\n'
-        self.assertEqual(gate.measurement_from_log(control)['mutation']['killed'], 2)
-        log = 'EMBARGO_MUTATION_START\n'+control
+    def test_project_publication_requires_one_complete_summary(self):
+        log = 'EMBARGO_MUTATION_START\n'
         with self.assertRaises(ValueError):
             gate.measurement_from_log(log)
         summary = 'EMBARGO_MUTATION_SUMMARY '+json.dumps({'packages': {'a': {'counts': {'KILLED': 9, 'LIVED': 1, 'TIMED OUT': 1, 'NOT COVERED': 1}}, 'b': {'counts': {'KILLED': 10}}}})+'\n'
@@ -23,11 +20,25 @@ class MutationGateTests(unittest.TestCase):
         self.assertEqual(measured['mutation']['killed'], 19)
         self.assertEqual(measured['mutation']['timed_out'], 1)
         self.assertEqual(measured['efficacy'], 95)
-        with self.assertRaises(ValueError):
-            gate.measurement_from_log(log+summary+summary)
+        for text in (summary, log+summary+summary):
+            with self.assertRaises(ValueError):
+                gate.measurement_from_log(text)
 
-    def test_every_root_package_is_mutated_in_its_own_run(self):
-        listed = subprocess.check_output(['go', 'list', '-f', '{{.Dir}}', './...'], cwd=gate.ROOT, text=True).split()
+    def test_source_fingerprints_tell_a_changed_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'internal').mkdir()
+            (root/'a.go').write_text('package a\n', encoding='utf-8')
+            (root/'internal'/'b.go').write_text('package b\n', encoding='utf-8')
+            (root/'notes.txt').write_text('not Go\n', encoding='utf-8')
+            before = gate.source_fingerprints(root)
+            self.assertEqual(set(before), {'a.go', 'internal/b.go'})
+            self.assertEqual(gate.source_fingerprints(root, {'a.go'}), {'a.go': before['a.go']})
+            (root/'a.go').write_text('package a // changed\n', encoding='utf-8')
+            self.assertNotEqual(gate.source_fingerprints(root, {'a.go'}), {'a.go': before['a.go']})
+
+    def test_every_root_package_is_mutated(self):
+        listed = subprocess.check_output(['go', 'list', '-buildvcs=false', '-f', '{{.Dir}}', './...'], cwd=gate.ROOT, text=True).split()
         listed = {Path(path).relative_to(gate.ROOT).as_posix() for path in listed} - {'.', 'cmd/embargo'}
         self.assertEqual(set(gate.PACKAGES), listed)
 
@@ -36,17 +47,18 @@ class MutationGateTests(unittest.TestCase):
         self.assertEqual(set(gate.ADAPTERS), modules)
         self.assertTrue(modules)
 
-    def test_memory_cap_applies_to_child_processes(self):
-        script = 'import resource; print(resource.getrlimit(resource.RLIMIT_AS)[0])'
-        out = subprocess.check_output([sys.executable, '-c', script], preexec_fn=gate.limit_memory, text=True)
-        self.assertEqual(int(out), gate.ADDRESS_SPACE)
+    def test_gomagi_runs_the_selected_packages_with_its_own_memory_cap(self):
+        command = gate.gomagi_command(4, gate.root_patterns({'.', 'internal/detect', gate.ADAPTERS[0]}), Path('out.json'), diff='origin/main', matrix=True)
+        self.assertEqual(command, ['gomagi', 'run', '--workers', '4', '--output', 'out.json', '--diff', 'origin/main', '--matrix', '--', '.', './internal/detect'])
+        self.assertNotIn('--memory-limit', command)
+        self.assertEqual(gate.gomagi_command(2, ['./...'], Path('a.json'))[-2:], ['--', './...'])
 
     def test_timeout_is_not_a_kill(self):
         report = {'files': [{'file_name': 'embargotest/run.go', 'mutations': [{'status': value} for value in ['KILLED', 'LIVED', 'TIMED OUT', 'NOT COVERED', 'NOT VIABLE']]}]}
         got = gate.package_scores(report)['embargotest']
         self.assertEqual(got['score'], 66.67)
         self.assertEqual(got['coverage'], 75)
-        self.assertEqual(gate.package_scores(report, 'command')['command'], got)
+        self.assertEqual(gate.package_scores(report, 'adapters/zap')['adapters/zap/embargotest'], got)
 
     def test_each_package_and_metric_must_remain_above_baseline(self):
         baseline = {'a': {'score': 90, 'coverage': 95}, 'b': {'score': 60, 'coverage': 80}}
@@ -85,17 +97,9 @@ class MutationGateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.package_scores(report)
 
-    def test_truncated_and_duplicate_mutation_inventories_are_rejected(self):
-        mutant = {'type': 'CONDITIONALS_BOUNDARY', 'line': 2, 'column': 10, 'status': 'KILLED'}
-        report = {'files': [{'file_name': 'a.go', 'mutations': [mutant]}]}
-        gate.validate_inventory(report, report)
-        for changed in ({'files': []}, {'files': [{'file_name': 'a.go', 'mutations': []}]}, {'files': report['files']*2}, {'files': [{'file_name': 'a.go', 'mutations': [dict(mutant, line=3)]}]}):
-            with self.assertRaises(ValueError):
-                gate.validate_inventory(changed, report)
-
     def test_recorded_scores_cannot_diverge_from_expression_results(self):
         evidence = {'tool': gate.TOOL, 'files': [{'file_name': 'a.go', 'mutations': [{'type': 'CONDITIONALS_BOUNDARY', 'line': 2, 'column': 10, 'status': 'KILLED'}]}], 'source_sha256': {'a.go': 'a'*64}}
-        baseline = {'packages': gate.package_floors(gate.package_scores(evidence))}
+        baseline = {'tool': gate.TOOL, 'packages': gate.package_floors(gate.package_scores(evidence))}
         with tempfile.TemporaryDirectory() as directory:
             baseline_path, evidence_path = Path(directory)/'baseline.json', Path(directory)/'evidence.json'
             baseline_path.write_text(json.dumps(baseline), encoding='utf-8')
@@ -107,7 +111,7 @@ class MutationGateTests(unittest.TestCase):
                 for name, floors in {'a floor above its measurement': {'score': 100.01}, 'a floor below its margin': {'score': 98.99}, 'a coverage floor below its margin': {'coverage': 99.49}}.items():
                     with self.subTest(name):
                         candidate = {'.': dict(baseline['packages']['.'], **floors)}
-                        baseline_path.write_text(json.dumps({'packages': candidate}), encoding='utf-8')
+                        baseline_path.write_text(json.dumps({'tool': gate.TOOL, 'packages': candidate}), encoding='utf-8')
                         # The table matches the candidate, so only the floor interval can fail.
                         document_path.write_text('<!-- mutation-baseline:start -->\n'+gate.mutation_table(candidate)+'<!-- mutation-baseline:end -->\n', encoding='utf-8')
                         with self.assertRaisesRegex(ValueError, 'floor is not within'):
@@ -132,54 +136,6 @@ class MutationGateTests(unittest.TestCase):
                 gate.document_baseline(packages, write=True)
                 gate.document_baseline(packages)
 
-    def test_mutate_source_replaces_the_operator_gremlins_named(self):
-        source = b'package p\nfunc f(a, b int) bool {\n\tfor i := 0; i < a; i++ {\n\t}\n\treturn a <= b && a-b != 0\n}\n'
-        cases = [
-            ({'type': 'CONDITIONALS_BOUNDARY', 'line': 3, 'column': 16}, b'i <= a'),
-            ({'type': 'CONDITIONALS_NEGATION', 'line': 3, 'column': 16}, b'i >= a'),
-            ({'type': 'INCREMENT_DECREMENT', 'line': 3, 'column': 22}, b'i--'),
-            ({'type': 'CONDITIONALS_BOUNDARY', 'line': 5, 'column': 11}, b'a < b'),
-            ({'type': 'ARITHMETIC_BASE', 'line': 5, 'column': 20}, b'a+b'),
-            ({'type': 'INVERT_NEGATIVES', 'line': 5, 'column': 20}, b'a+b'),
-            ({'type': 'CONDITIONALS_NEGATION', 'line': 5, 'column': 23}, b'== 0'),
-        ]
-        for mutant, fragment in cases:
-            mutated = gate.mutate_source(source, mutant)
-            self.assertIn(fragment, mutated, mutant)
-            self.assertEqual(len(mutated.split(b'\n')), len(source.split(b'\n')))
-        for mutant in ({'type': 'CONDITIONALS_BOUNDARY', 'line': 5, 'column': 20}, {'type': 'ARITHMETIC_BASE', 'line': 5, 'column': 11}, {'type': 'INVERT_LOGICAL', 'line': 5, 'column': 16}, {'type': 'ARITHMETIC_BASE', 'line': 9, 'column': 1}, {'type': 'ARITHMETIC_BASE', 'line': 1, 'column': 40}):
-            with self.assertRaises(ValueError):
-                gate.mutate_source(source, mutant)
-
-    def test_timed_out_mutants_are_rerun_alone_and_keep_persistent_timeouts(self):
-        with tempfile.TemporaryDirectory() as directory:
-            module = Path(directory)
-            (module/'go.mod').write_text('module rerun\n\ngo 1.26.11\n')
-            (module/'loop.go').write_text('package rerun\n\nfunc Count(n int) int {\n\ttotal := 0\n\tfor i := 0; i < n; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}\n')
-            (module/'loop_test.go').write_text('package rerun\n\nimport "testing"\n\nfunc TestCount(t *testing.T) {\n\tif Count(4) != 6 {\n\t\tt.Fatal("count")\n\t}\n}\n')
-            mutants = [{'type': 'INCREMENT_DECREMENT', 'line': 5, 'column': 22, 'status': 'TIMED OUT'}, {'type': 'CONDITIONALS_BOUNDARY', 'line': 5, 'column': 16, 'status': 'TIMED_OUT'}, {'type': 'ARITHMETIC_BASE', 'line': 5, 'column': 16, 'status': 'KILLED'}]
-            report = {'files': [{'file_name': 'loop.go', 'mutations': mutants}]}
-            env = dict(gate.os.environ, GOWORK='off', GOFLAGS='-mod=mod')
-            with patch.object(gate, 'MINIMUM_RERUN_TIMEOUT', 2.0):
-                gate.rerun_timed_out(report, module, '.', 2, env, module/'scratch')
-            self.assertEqual([m['status'] for m in mutants], ['TIMED OUT', 'KILLED', 'KILLED'])
-            self.assertIn('rerun_timeout_seconds', mutants[0])
-            self.assertNotIn('rerun_timeout_seconds', mutants[2])
-            self.assertEqual((module/'loop.go').read_text().count('i++'), 1)
-
-    def test_sources_this_platform_does_not_build_are_not_mutated(self):
-        with tempfile.TemporaryDirectory() as directory:
-            module = Path(directory)
-            (module/'go.mod').write_text('module platform\n\ngo 1.26.11\n')
-            (module/'shared.go').write_text('package platform\n\nfunc Shared(n int) bool { return n > 0 }\n')
-            # A constraint no build satisfies stands in for another GOOS.
-            (module/'elsewhere.go').write_text('//go:build embargo_never\n\npackage platform\n\nfunc Elsewhere(n int) bool { return n > 0 }\n')
-            (module/'elsewhere_test.go').write_text('//go:build embargo_never\n\npackage platform\n')
-            env = dict(gate.os.environ, GOWORK='off')
-            self.assertEqual(gate.unbuilt_sources(module, env), ['^elsewhere\\.go$'])
-            (module/'elsewhere.go').unlink()
-            self.assertEqual(gate.unbuilt_sources(module, env), [])
-
     def test_floors_are_recorded_only_from_results_of_the_current_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)/'source'
@@ -194,10 +150,10 @@ class MutationGateTests(unittest.TestCase):
             ]
             digest = {name: gate.hashlib.sha256((root/name).read_bytes()).hexdigest() for name in ('root.go', 'pkg/pkg.go')}
             packages = {'.': {'score': 50.0, 'coverage': 100.0, 'counts': {'KILLED': 1, 'LIVED': 1}}, 'pkg': {'score': 100.0, 'coverage': 100.0, 'counts': {'TIMED OUT': 1}}}
-            summary = {'tool': gate.TOOL, 'workers': 2, 'gomaxprocs': 2, 'timeout_coefficient': gate.TIMEOUT_COEFFICIENT, 'packages': packages}
+            summary = {'tool': gate.TOOL, 'workers': 2, 'gomaxprocs': 2, 'packages': packages}
 
-            def write(summary_packages=packages, fingerprints=digest, evidence=True):
-                (results/'summary.json').write_text(json.dumps(dict(summary, packages=summary_packages)))
+            def write(summary_packages=packages, fingerprints=digest, evidence=True, tool=gate.TOOL):
+                (results/'summary.json').write_text(json.dumps(dict(summary, packages=summary_packages, tool=tool)))
                 (results/'evidence.json').unlink(missing_ok=True)
                 if evidence:
                     (results/'evidence.json').write_text(json.dumps({'tool': gate.TOOL, 'files': files, 'source_sha256': fingerprints}))
@@ -209,6 +165,7 @@ class MutationGateTests(unittest.TestCase):
                 self.assertEqual(evidence['source_sha256'], digest)
                 cases = {
                     'a run without evidence is rejected': {'evidence': False},
+                    'a run by another tool is rejected': {'tool': 'github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0'},
                     'a summary that disagrees with the expressions is rejected': {'summary_packages': dict(packages, pkg={'score': 0.0, 'coverage': 100.0, 'counts': {'LIVED': 1}})},
                     'a missing fingerprint is rejected': {'fingerprints': {'root.go': digest['root.go']}},
                     # The operator stays at the recorded column, so only the
@@ -246,9 +203,17 @@ class MutationGateTests(unittest.TestCase):
                 gate.record(result, evidence)
                 self.assertEqual(json.loads(baseline_path.read_text())['packages']['.']['score'], 99.0)
                 gate.check_recorded_evidence()
-                baseline_path.write_text(json.dumps({'packages': {'.': dict(json.loads(baseline_path.read_text())['packages']['.'], score=99.6)}}), encoding='utf-8')
+                baseline_path.write_text(json.dumps({'tool': gate.TOOL, 'packages': {'.': dict(json.loads(baseline_path.read_text())['packages']['.'], score=99.6)}}), encoding='utf-8')
                 gate.record(result, evidence)
                 self.assertEqual(json.loads(baseline_path.read_text())['packages']['.']['score'], 99.6)
                 lower = {'tool': gate.TOOL, 'packages': {'.': {'score': 99.5, 'coverage': 100.0, 'counts': {'KILLED': 199, 'LIVED': 1}}}}
                 with self.assertRaises(ValueError):
                     gate.record(lower, evidence)
+                # Floors another tool recorded describe other mutants; a new
+                # record replaces them instead of comparing with them.
+                baseline_path.write_text(json.dumps({'tool': 'github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0', 'packages': {'.': {'score': 100.0, 'coverage': 100.0}}}), encoding='utf-8')
+                gate.record(lower, evidence)
+                self.assertEqual(json.loads(baseline_path.read_text())['packages']['.']['score'], 98.5)
+                baseline_path.write_text(json.dumps({'tool': 'github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0', 'packages': json.loads(baseline_path.read_text())['packages']}), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'another tool'):
+                    gate.check_recorded_evidence()
