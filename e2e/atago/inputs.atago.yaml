@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.26.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
 # Input formats: compressed files, CSV and TSV column names, values whose key
 # is on an earlier line of JSON or YAML, CEF labels, and order over many lines.
 version: "1"
@@ -10,7 +10,7 @@ scenarios:
   - name: a gzip file is decompressed and masked
     steps:
       - fixture:
-          file: app.log.gz
+          path: app.log.gz
           base64: H4sIAAAAAAAAA8vPS1VIzMlMTnVIrUjMLchJ1UvOz+UqKc9XMDFEBVwA1il0FSsAAAA=
       - run:
           command: embargo app.log.gz
@@ -36,11 +36,11 @@ scenarios:
   - name: zstd stops with an error instead of passing through
     steps:
       - fixture:
-          file: plain.log
+          path: plain.log
           content: |
             plain alice@example.com
       - fixture:
-          file: packed.log.zst
+          path: packed.log.zst
           base64: KLUv/QRYEQAAeAqu/eki
       - run:
           command: embargo plain.log packed.log.zst
@@ -70,7 +70,7 @@ scenarios:
   - name: a CSV file masks the columns its header names as sensitive
     steps:
       - fixture:
-          file: users.csv
+          path: users.csv
           content: |
             id,email,password,cvv,note
             1,alice@example.com,hunter2xyz,123,public
@@ -203,7 +203,7 @@ scenarios:
   - name: many lines keep their order and every value is masked
     steps:
       - fixture:
-          file: make.sh
+          path: make.sh
           content: |
             i=1
             while [ $i -le 30000 ]; do echo "line $i user$i@example.com"; i=$((i+1)); done > in.log

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.26.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
 # Black-box behaviour of the embargo command: the pipe filter, file input,
 # --format json and jsonl, a CI gate, run, exit codes and option errors. scripts/run_e2e.sh builds
 # the command from this checkout and puts it first on PATH.
@@ -58,11 +58,11 @@ scenarios:
   - name: files are read in order like cat
     steps:
       - fixture:
-          file: first.log
+          path: first.log
           content: |
             first alice@example.com
       - fixture:
-          file: second.log
+          path: second.log
           content: |
             second 4111111111111111
       - run:
@@ -107,7 +107,7 @@ scenarios:
   - name: --format json reads files and --kinds all adds the opt-in kinds
     steps:
       - fixture:
-          file: app.log
+          path: app.log
           content: |
             ssn 123-45-6789
             card 4111111111111111
@@ -140,7 +140,7 @@ scenarios:
   - name: a file named - reads stdin and flags after files are rejected
     steps:
       - fixture:
-          file: app.log
+          path: app.log
           content: |
             file alice@example.com
       - run:
@@ -167,7 +167,7 @@ scenarios:
   - name: --format jsonl prints one location per finding and nothing for clean input
     steps:
       - fixture:
-          file: app.log
+          path: app.log
           content: |
             clean
             card=4111111111111111 mail alice@example.com
@@ -191,11 +191,11 @@ scenarios:
   - name: a CI step fails when a log holds a secret or cannot be read
     steps:
       - fixture:
-          file: leaky.log
+          path: leaky.log
           content: |
             password=hunter2
       - fixture:
-          file: clean.log
+          path: clean.log
           content: |
             request served in 12 ms
       - run:
@@ -214,7 +214,7 @@ scenarios:
   - name: the commands on the Command line page run as written
     steps:
       - fixture:
-          file: app.log
+          path: app.log
           content: |
             card=4111111111111111 password=hunter2
       - run:
@@ -312,7 +312,7 @@ scenarios:
   - name: run masks a command's stdout and stderr and keeps its status
     steps:
       - fixture:
-          file: app.sh
+          path: app.sh
           content: |
             echo "user alice@example.com"
             echo "card 4111111111111111" >&2

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.26.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
 # embargo run: exit statuses, signals, stdin, arguments, both streams under
 # load, and what happens when masking or the output fails.
 version: "1"
@@ -16,7 +16,7 @@ scenarios:
       - code: 255
     steps:
       - fixture:
-          file: status.sh
+          path: status.sh
           content: |
             embargo run sh -c 'echo alice@example.com; exit "$1"' sh "$1"
             echo "status $?"
@@ -69,7 +69,7 @@ scenarios:
   - name: a lot of output on both streams does not block
     steps:
       - fixture:
-          file: loud.sh
+          path: loud.sh
           content: |
             i=0
             while [ $i -lt 20000 ]; do
@@ -78,7 +78,7 @@ scenarios:
               i=$((i+1))
             done
       - fixture:
-          file: check.sh
+          path: check.sh
           content: |
             embargo run sh loud.sh > out.txt 2> err.txt
             status=$?
@@ -101,7 +101,7 @@ scenarios:
   - name: an over-long line from the command is withheld and the command keeps running
     steps:
       - fixture:
-          file: long.sh
+          path: long.sh
           content: |
             echo first alice@example.com
             head -c 4194304 /dev/zero | tr '\000' a
@@ -145,7 +145,7 @@ scenarios:
       os: windows
     steps:
       - fixture:
-          file: plain.sh
+          path: plain.sh
           content: |
             echo never
           mode: "0644"
@@ -171,7 +171,7 @@ scenarios:
         code: 129
     steps:
       - fixture:
-          file: signal.sh
+          path: signal.sh
           content: |
             embargo run sh -c 'echo alice@example.com; kill -"$1" $$' sh "$1"
             echo "status $?"
@@ -199,7 +199,7 @@ scenarios:
       - assert:
           file:
             path: out.txt
-            equals: "started\nstopping [REDACTED]\n"
+            equals_bytes: "started\nstopping [REDACTED]\n"
 
   - name: without a terminal SIG${signal} sent to embargo reaches the command, as a container runtime sends it
     skip:
@@ -211,7 +211,7 @@ scenarios:
       - signal: USR2
     steps:
       - fixture:
-          file: app.sh
+          path: app.sh
           content: |
             trap 'echo "got $1 alice@example.com"; exit 0' "$1"
             echo ready
@@ -219,7 +219,7 @@ scenarios:
             while [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
             echo missed
       - fixture:
-          file: relay.sh
+          path: relay.sh
           content: |
             embargo run sh app.sh "$1" > out.txt 2> err.txt &
             pid=$!

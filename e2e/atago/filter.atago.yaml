@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.26.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
 # The filter as bytes: line endings, byte order marks, the 4 MiB line limit,
 # JSON lines, private key blocks, streaming, and properties over generated input.
 version: "1"
@@ -19,7 +19,7 @@ scenarios:
       - assert:
           file:
             path: out.txt
-            equals: "card=[REDACTED]\r\nplain\nlast [REDACTED]"
+            equals_bytes: "card=[REDACTED]\r\nplain\nlast [REDACTED]"
 
   - name: empty lines and a lone carriage return pass through
     steps:
@@ -31,7 +31,7 @@ scenarios:
       - assert:
           file:
             path: out.txt
-            equals: "\n\r\n\rx\r\n"
+            equals_bytes: "\n\r\n\rx\r\n"
 
   - name: a clean line is written unchanged, spaces and all
     steps:
@@ -42,7 +42,7 @@ scenarios:
       - assert:
           file:
             path: out.txt
-            equals: "  two  spaces\tand a tab  \n"
+            equals_bytes: "  two  spaces\tand a tab  \n"
 
   - name: a UTF-8 byte order mark is kept before a JSON line
     steps:
@@ -53,7 +53,7 @@ scenarios:
       - assert:
           file:
             path: out.txt
-            equals: "﻿{\"password\":\"[REDACTED]\",\"n\":1}\n"
+            equals_bytes: "﻿{\"password\":\"[REDACTED]\",\"n\":1}\n"
 
   - name: UTF-16 little endian input is refused
     steps:
@@ -134,7 +134,7 @@ scenarios:
   - name: a JSON line over 1 MiB is masked as text and keeps its spacing
     steps:
       - fixture:
-          file: big.sh
+          path: big.sh
           content: |
             {
               printf '{"a": "alice@example.com", "pad": "'
@@ -224,7 +224,7 @@ scenarios:
       runs: 40
     steps:
       - fixture:
-          file: check.sh
+          path: check.sh
           content: |
             printf '%s card %s\n' "$PREFIX" "$CARD" | embargo > once.txt
             embargo once.txt > twice.txt

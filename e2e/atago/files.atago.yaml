@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.26.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
 # File operands: order, stdin in the middle, missing and unreadable files,
 # names that look like flags, and messages that never repeat a file name.
 version: "1"
@@ -10,11 +10,11 @@ scenarios:
   - name: "- reads stdin between two files"
     steps:
       - fixture:
-          file: a.log
+          path: a.log
           content: |
             a alice@example.com
       - fixture:
-          file: b.log
+          path: b.log
           content: |
             b 4111111111111111
       - run:
@@ -32,7 +32,7 @@ scenarios:
   - name: a missing second file stops after the first and names only its position
     steps:
       - fixture:
-          file: a.log
+          path: a.log
           content: |
             a alice@example.com
       - run:
@@ -51,7 +51,7 @@ scenarios:
       os: windows
     steps:
       - fixture:
-          file: secret.log
+          path: secret.log
           content: |
             a alice@example.com
           mode: "0000"
@@ -68,7 +68,7 @@ scenarios:
   - name: a directory is not read as a file
     steps:
       - fixture:
-          file: logs/a.log
+          path: logs/a.log
           content: |
             a
       - run:
@@ -83,10 +83,10 @@ scenarios:
   - name: empty files add nothing and a file without a final newline keeps it missing
     steps:
       - fixture:
-          file: empty.log
+          path: empty.log
           content: ""
       - fixture:
-          file: last.log
+          path: last.log
           content: "end 4111111111111111"
       - run:
           command: embargo empty.log last.log empty.log
@@ -96,16 +96,16 @@ scenarios:
       - assert:
           file:
             path: out.txt
-            equals: "end [REDACTED]"
+            equals_bytes: "end [REDACTED]"
 
   - name: after -- a file may start with a hyphen or be named run
     steps:
       - fixture:
-          file: -dash.log
+          path: -dash.log
           content: |
             dash alice@example.com
       - fixture:
-          file: run
+          path: run
           content: |
             run 4111111111111111
       - run:
@@ -120,7 +120,7 @@ scenarios:
   - name: a CRLF file comes out with CRLF
     steps:
       - fixture:
-          file: windows.log
+          path: windows.log
           base64: dXNlcj1hbGljZUBleGFtcGxlLmNvbQ0KZG9uZQ0K
       - run:
           command: embargo windows.log
@@ -128,16 +128,16 @@ scenarios:
       - assert:
           file:
             path: out.txt
-            equals: "user=[REDACTED]\r\ndone\r\n"
+            equals_bytes: "user=[REDACTED]\r\ndone\r\n"
 
   - name: a UTF-16 second file stops after the first file's output
     steps:
       - fixture:
-          file: a.log
+          path: a.log
           content: |
             a alice@example.com
       - fixture:
-          file: wide.log
+          path: wide.log
           base64: //5hAEAAYgAuAGMAbwBtAAoA
       - run:
           command: embargo a.log wide.log
@@ -153,7 +153,7 @@ scenarios:
   - name: many files are read in order
     steps:
       - fixture:
-          file: make.sh
+          path: make.sh
           content: |
             i=1
             while [ $i -le 50 ]; do echo "file $i user$i@example.com" > "f$i.log"; i=$((i+1)); done
