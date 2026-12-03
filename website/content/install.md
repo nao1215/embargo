@@ -32,7 +32,7 @@ Adapter tags have the form `adapters/<name>/vX.Y.Z`, and each one requires the r
 go install github.com/nao1215/embargo/cmd/embargo@v0.21.0
 ```
 
-On Arch Linux, [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) in the AUR installs the release binary. It is maintained by [Dominiquini](https://github.com/Dominiquini), not by this project:
+On Arch Linux, [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) in the AUR installs the release binary with an AUR helper such as [yay](https://github.com/Jguer/yay). It is maintained by [Dominiquini](https://github.com/Dominiquini), not by this project:
 
 ```sh
 yay -S embargo-bin

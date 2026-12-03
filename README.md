@@ -204,7 +204,7 @@ The `embargo` command reads lines and writes them masked, with no network access
 go install github.com/nao1215/embargo/cmd/embargo@v0.21.0
 ```
 
-On Arch Linux, the community-maintained [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) installs the release binary:
+On Arch Linux, the community-maintained [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) installs the release binary with an AUR helper such as [yay](https://github.com/Jguer/yay):
 
 ```sh
 yay -S embargo-bin
