@@ -1,7 +1,7 @@
 # embargo
 
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-1-orange.svg?style=flat-square)](#contributors)
+[![All Contributors](https://img.shields.io/badge/all_contributors-2-orange.svg?style=flat-square)](#contributors)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 [![Go Reference](https://pkg.go.dev/badge/github.com/nao1215/embargo.svg)](https://pkg.go.dev/github.com/nao1215/embargo)
 [![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/nao1215/embargo/total)](https://github.com/nao1215/embargo/releases)
@@ -204,6 +204,12 @@ The `embargo` command reads lines and writes them masked, with no network access
 go install github.com/nao1215/embargo/cmd/embargo@v0.21.0
 ```
 
+On Arch Linux, the community-maintained [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) installs the release binary with an AUR helper such as [yay](https://github.com/Jguer/yay):
+
+```sh
+yay -S embargo-bin
+```
+
 | Where | Command |
 |---|---|
 | An application that prints secrets | `embargo run ./app >> app.log` |
@@ -309,6 +315,7 @@ Thanks to our contributors:
   <tbody>
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://debimate.jp/"><img src="https://avatars.githubusercontent.com/u/22737008?v=4?s=75" width="75px;" alt="CHIKAMATSU Naohiro"/><br /><sub>CHIKAMATSU Naohiro</sub></a><br /><a href="https://github.com/nao1215/embargo/commits?author=nao1215" title="Code">Code</a> <a href="https://github.com/nao1215/embargo/commits?author=nao1215" title="Documentation">Documentation</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://rafaeldominiquini.ddns.net/"><img src="https://avatars.githubusercontent.com/u/1180808?v=4?s=75" width="75px;" alt="Rafael Baboni Dominiquini"/><br /><sub>Rafael Baboni Dominiquini</sub></a><br /><a href="#platform-Dominiquini" title="Packaging/porting to new platform">Packaging</a></td>
     </tr>
   </tbody>
 </table>

@@ -32,6 +32,12 @@ Adapter tags have the form `adapters/<name>/vX.Y.Z`, and each one requires the r
 go install github.com/nao1215/embargo/cmd/embargo@v0.21.0
 ```
 
+On Arch Linux, [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) in the AUR installs the release binary with an AUR helper such as [yay](https://github.com/Jguer/yay). It is maintained by [Dominiquini](https://github.com/Dominiquini), not by this project:
+
+```sh
+yay -S embargo-bin
+```
+
 [Releases](https://github.com/nao1215/embargo/releases) also have archives for Linux, macOS and Windows on amd64 and arm64, and deb, rpm and apk packages for Linux. `checksums.txt` is signed with cosign, each archive has an SBOM, and each archive carries GitHub build provenance:
 
 ```sh
