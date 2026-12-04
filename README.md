@@ -210,6 +210,16 @@ On Arch Linux, the community-maintained [`embargo-bin`](https://aur.archlinux.or
 yay -S embargo-bin
 ```
 
+On Windows, [Scoop](https://scoop.sh) installs the release binary from the [nao1215 bucket](https://github.com/nao1215/scoop-bucket):
+
+```sh
+scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket
+```
+
+```sh
+scoop install embargo
+```
+
 | Where | Command |
 |---|---|
 | An application that prints secrets | `embargo run ./app >> app.log` |

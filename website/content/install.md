@@ -38,6 +38,16 @@ On Arch Linux, [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) i
 yay -S embargo-bin
 ```
 
+On Windows, [Scoop](https://scoop.sh) installs the release binary from the [nao1215 bucket](https://github.com/nao1215/scoop-bucket):
+
+```sh
+scoop bucket add nao1215 https://github.com/nao1215/scoop-bucket
+```
+
+```sh
+scoop install embargo
+```
+
 [Releases](https://github.com/nao1215/embargo/releases) also have archives for Linux, macOS and Windows on amd64 and arm64, and deb, rpm and apk packages for Linux. `checksums.txt` is signed with cosign, each archive has an SBOM, and each archive carries GitHub build provenance:
 
 ```sh
