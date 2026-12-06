@@ -184,14 +184,42 @@ def source_fingerprints(root, names=None):
     return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths if path.is_file()}
 
 
+def report_files(report):
+    """Normalize gomagi's Stryker v2 report to the recorded evidence format.
+
+    Older gomagi reports already use a list of files. Keep that format for
+    scoring, adapter paths and --diff; the original JSON retains matrix data.
+    """
+    files = report['files']
+    if files is None or isinstance(files, list):
+        return files or []
+    if not isinstance(files, dict) or report.get('schemaVersion') != '2':
+        raise ValueError('unsupported gomagi mutation report schema')
+    statuses = {'Killed': 'KILLED', 'Survived': 'LIVED', 'NoCoverage': 'NOT COVERED', 'Timeout': 'TIMED OUT', 'CompileError': 'NOT VIABLE'}
+    normalized = []
+    for name, file in files.items():
+        mutations = []
+        lines = file['source'].split('\n')
+        for mutant in file['mutants']:
+            status = mutant['status']
+            if status not in statuses:
+                raise ValueError('unknown or incomplete mutation result: '+status)
+            start = mutant['location']['start']
+            # Stryker columns count UTF-16 code units; Go diagnostics and our
+            # legacy evidence use 1-based byte columns, including in --diff.
+            prefix = lines[start['line']-1].encode('utf-16-le')[:2*(start['column']-1)]
+            column = len(prefix.decode('utf-16-le').encode('utf-8'))+1
+            mutations.append({'type': mutant['mutatorName'], 'line': start['line'], 'column': column, 'status': statuses[status]})
+        normalized.append({'file_name': name, 'mutations': mutations})
+    return normalized
+
+
 def run_gomagi(module, patterns, destination, workers, env, diff=None, matrix=False):
     subprocess.run(gomagi_command(workers, patterns, destination, diff, matrix), cwd=module, env=env, check=True)
     if not destination.exists():
         return {'files': []}
     report = json.loads(destination.read_text(encoding='utf-8'))
-    # gomagi v0.1.1 writes "files": null for a module without mutants, such
-    # as adapters/zap; later versions write an empty list.
-    report['files'] = report.get('files') or []
+    report['files'] = report_files(report)
     return report
 
 
