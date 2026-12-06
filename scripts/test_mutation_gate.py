@@ -60,6 +60,70 @@ class MutationGateTests(unittest.TestCase):
         self.assertEqual(got['coverage'], 75)
         self.assertEqual(gate.package_scores(report, 'adapters/zap')['adapters/zap/embargotest'], got)
 
+    def test_gomagi_schema_v2_results_preserve_scores_and_survivor_locations(self):
+        # gomagi v0.5.1 internal/report/report.go emits Stryker schema v2.
+        report = {'schemaVersion': '2', 'files': {'hook.go': {
+            'language': 'go', 'source': 'package hook\n'*5,
+            'mutants': [
+                {'id': str(index), 'mutatorName': 'CONDITIONALS_BOUNDARY',
+                 'replacement': '<=', 'location': {'start': {'line': index, 'column': 7}, 'end': {'line': index, 'column': 8}},
+                 'status': status, 'killedBy': ['TestHook'] if status == 'Killed' else []}
+                for index, status in enumerate(('Killed', 'Survived', 'Timeout', 'NoCoverage', 'CompileError'), 1)
+            ],
+        }}}
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)/'report.json'
+            destination.write_text(json.dumps(report), encoding='utf-8')
+            with patch.object(gate.subprocess, 'run'):
+                normalized = gate.run_gomagi(Path(directory), ['./...'], destination, 2, {}, matrix=True)
+        expected = {'score': 66.67, 'coverage': 75.0, 'counts': {'KILLED': 1, 'LIVED': 1, 'TIMED OUT': 1, 'NOT COVERED': 1, 'NOT VIABLE': 1}}
+        self.assertEqual(gate.package_scores(normalized), {'.': expected})
+        files = [dict(file, file_name='adapters/grpc/'+file['file_name']) for file in normalized['files']]
+        self.assertEqual(gate.package_scores({'files': files}), {'adapters/grpc': expected})
+        self.assertEqual(gate.changed_survivors(files), [
+            'adapters/grpc/hook.go:2:7 CONDITIONALS_BOUNDARY LIVED',
+            'adapters/grpc/hook.go:3:7 CONDITIONALS_BOUNDARY TIMED OUT',
+            'adapters/grpc/hook.go:4:7 CONDITIONALS_BOUNDARY NOT COVERED',
+        ])
+        with contextlib.redirect_stdout(io.StringIO()):
+            gate.check({'.': expected}, {'.': {'score': 66.67, 'coverage': 75}})
+            for floors in ({'score': 66.68, 'coverage': 75}, {'score': 66.67, 'coverage': 75.01}):
+                with self.subTest(floors=floors), self.assertRaisesRegex(ValueError, 'mutation .* fell'):
+                    gate.check({'.': expected}, {'.': floors})
+
+    def test_gomagi_legacy_and_empty_reports_remain_readable(self):
+        files = [{'file_name': 'a.go', 'mutations': [{'type': 'ARITHMETIC_BASE', 'line': 2, 'column': 7, 'status': 'KILLED'}]}]
+        for report, expected in (({'files': files}, files), ({'files': []}, []), ({'files': None}, []), ({'schemaVersion': '2', 'files': {}}, [])):
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory)/'report.json'
+                destination.write_text(json.dumps(report), encoding='utf-8')
+                with patch.object(gate.subprocess, 'run'):
+                    normalized = gate.run_gomagi(Path(directory), ['./...'], destination, 2, {})
+                self.assertEqual(normalized['files'], expected)
+                if not expected:
+                    with self.assertRaisesRegex(ValueError, 'empty mutation report'):
+                        gate.package_scores(normalized)
+
+    def test_gomagi_schema_v2_unknown_status_or_schema_cannot_pass(self):
+        for version, status in (('2', 'Pending'), ('2', 'RuntimeError'), ('3', 'Killed')):
+            report = {'schemaVersion': version, 'files': {'a.go': {'source': 'package a\n', 'mutants': [{
+                'mutatorName': 'ARITHMETIC_BASE', 'status': status,
+                'location': {'start': {'line': 2, 'column': 7}},
+            }]}}}
+            with self.subTest(version=version, status=status), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory)/'report.json'
+                destination.write_text(json.dumps(report), encoding='utf-8')
+                with patch.object(gate.subprocess, 'run'), self.assertRaises(ValueError):
+                    gate.run_gomagi(Path(directory), ['./...'], destination, 2, {})
+
+    def test_gomagi_schema_v2_columns_remain_go_byte_columns(self):
+        report = {'schemaVersion': '2', 'files': {'a.go': {
+            'source': 'package a\nvar _ = "界😀" == ""\n',
+            'mutants': [{'mutatorName': 'CONDITIONALS_NEGATION', 'status': 'Survived',
+                         'location': {'start': {'line': 2, 'column': 15}}}],
+        }}}
+        self.assertEqual(gate.changed_survivors(gate.report_files(report)), ['a.go:2:19 CONDITIONALS_NEGATION LIVED'])
+
     def test_each_package_and_metric_must_remain_above_baseline(self):
         baseline = {'a': {'score': 90, 'coverage': 95}, 'b': {'score': 60, 'coverage': 80}}
         gate.check(baseline, baseline)
