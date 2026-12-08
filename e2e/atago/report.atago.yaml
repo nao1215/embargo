@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/main/schema/atago.schema.json
 # --format json and jsonl: exact byte offsets over CRLF and multibyte text,
 # sample limits, empty input, failures, and that no matched value is printed.
 version: "1"

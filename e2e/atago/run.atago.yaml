@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/main/schema/atago.schema.json
 # embargo run: exit statuses, signals, stdin, arguments, both streams under
 # load, and what happens when masking or the output fails.
 version: "1"
@@ -89,7 +89,10 @@ scenarios:
       - run:
           command: sh check.sh
           timeout: 60s
+      # check.sh ends with grep -c finding no leaked value, and grep exits 1
+      # when nothing matches.
       - assert:
+          exit_code: 1
           stdout:
             equals: |
               status 0
