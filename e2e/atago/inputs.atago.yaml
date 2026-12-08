@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/main/schema/atago.schema.json
 # Input formats: compressed files, CSV and TSV column names, values whose key
 # is on an earlier line of JSON or YAML, CEF labels, and order over many lines.
 version: "1"

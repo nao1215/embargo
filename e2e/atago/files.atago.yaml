@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/main/schema/atago.schema.json
 # File operands: order, stdin in the middle, missing and unreadable files,
 # names that look like flags, and messages that never repeat a file name.
 version: "1"

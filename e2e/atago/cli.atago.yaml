@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/main/schema/atago.schema.json
 # Black-box behaviour of the embargo command: the pipe filter, file input,
 # --format json and jsonl, a CI gate, run, exit codes and option errors. scripts/run_e2e.sh builds
 # the command from this checkout and puts it first on PATH.

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/v0.31.0/schema/atago.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nao1215/atago/main/schema/atago.schema.json
 # The filter as bytes: line endings, byte order marks, the 4 MiB line limit,
 # JSON lines, private key blocks, streaming, and properties over generated input.
 version: "1"
@@ -176,6 +176,7 @@ scenarios:
           command: sh -c '{ echo first alice@example.com; sleep 30; } | embargo'
           timeout: 2s
       - assert:
+          timed_out: true
           stdout:
             equals: |
               first [REDACTED]
@@ -183,6 +184,7 @@ scenarios:
           command: sh -c '{ echo card 4111111111111111; sleep 30; } | embargo --format jsonl'
           timeout: 2s
       - assert:
+          timed_out: true
           stdout:
             equals: |
               {"kind":"pan","start":5,"end":21,"line":1,"column":5}
