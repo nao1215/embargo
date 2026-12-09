@@ -3,6 +3,7 @@ package embargotest
 import (
 	"bytes"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -12,20 +13,67 @@ import (
 
 type guardWrite struct{ start, end, stdout int }
 
+// guardLeaks returns detector findings and canary ranges in data. Raw
+// representations keep their exact spans. A canary found only after the
+// decoding the Recorder applies, such as percent escapes, JSON backslash-u
+// escapes or HTML character references, is reported on its line, or at the
+// byte that completes it when it spans lines.
 func guardLeaks(data []byte, policy *policy) ([]embargo.Finding, bool) {
 	findings, failed := policy.scanFindings(data)
-	for _, needle := range policy.needles {
+	raw := guardRawCanaryRanges(data, policy.needles)
+	findings = append(findings, raw...)
+	if !containsCanary(data, policy.needles) {
+		return findings, failed
+	}
+	decoded := guardDecodedCanaryLines(data, policy.needles, raw)
+	findings = append(findings, decoded...)
+	if len(raw) == 0 && len(decoded) == 0 {
+		end := guardCanaryEnd(data, policy.needles)
+		findings = append(findings, embargo.Finding{Start: end - 1, End: end})
+	}
+	return findings, failed
+}
+
+// guardRawCanaryRanges returns every non-overlapping span of a raw needle.
+func guardRawCanaryRanges(data []byte, needles [][]byte) []embargo.Finding {
+	var ranges []embargo.Finding
+	for _, needle := range needles {
 		for offset := 0; len(needle) > 0 && offset < len(data); {
 			index := bytes.Index(data[offset:], needle)
 			if index < 0 {
 				break
 			}
 			start := offset + index
-			findings = append(findings, embargo.Finding{Start: start, End: start + len(needle)})
+			ranges = append(ranges, embargo.Finding{Start: start, End: start + len(needle)})
 			offset = start + len(needle)
 		}
 	}
-	return findings, failed
+	return ranges
+}
+
+// guardDecodedCanaryLines returns each line, without its newline, holding a
+// canary that no raw span already covers.
+func guardDecodedCanaryLines(data []byte, needles [][]byte, raw []embargo.Finding) []embargo.Finding {
+	var lines []embargo.Finding
+	for start := 0; start < len(data); {
+		end := len(data)
+		if index := bytes.IndexByte(data[start:], '\n'); index >= 0 {
+			end = start + index
+		}
+		line := guardWrite{start: start, end: end}
+		if !guardWriteLeaks(line, raw) && containsCanary(data[start:end], needles) {
+			lines = append(lines, embargo.Finding{Start: start, End: end})
+		}
+		start = end + 1
+	}
+	return lines
+}
+
+// guardCanaryEnd returns the shortest prefix length of data that contains the
+// canary. data must contain it. The position only attributes the leak to
+// tests, so an escape that a later byte completes may shift it slightly.
+func guardCanaryEnd(data []byte, needles [][]byte) int {
+	return sort.Search(len(data), func(n int) bool { return containsCanary(data[:n+1], needles) }) + 1
 }
 
 // Attribution uses observed pipe order; it cannot establish which parallel test wrote a byte.

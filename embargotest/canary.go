@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"math/big"
 	"strconv"
 	"strings"
@@ -60,29 +61,42 @@ func representations(canary []byte) [][]byte {
 }
 
 // containsCanary reports any representation in data, also after one layer of
-// JSON backslash-u escapes and one layer of percent escapes are decoded, so
-// output that escapes the canary character by character, as url.QueryEscape
-// and an ASCII-only JSON encoder do, is still a leak.
+// JSON backslash-u escapes, one layer of HTML character references and one
+// layer of percent escapes are decoded, so output that escapes the canary
+// character by character, as url.QueryEscape, html/template and an ASCII-only
+// JSON encoder do, is still a leak.
 func containsCanary(data []byte, needles [][]byte) bool {
 	for _, view := range decodedViews(data) {
-		for _, needle := range needles {
-			if len(needle) > 0 && bytes.Contains(view, needle) {
-				return true
-			}
+		if containsNeedle(view, needles) {
+			return true
 		}
 	}
 	return false
 }
 
-// decodedViews returns data, its backslash-u decoding, and that decoding with
-// percent escapes decoded once with plus kept and once with plus as a space.
-// Malformed escapes stay literal. A view that would equal the previous one is
-// left out.
+func containsNeedle(view []byte, needles [][]byte) bool {
+	for _, needle := range needles {
+		if len(needle) > 0 && bytes.Contains(view, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// decodedViews returns data, its backslash-u decoding, that decoding with HTML
+// character references decoded, and the result with percent escapes decoded
+// once with plus kept and once with plus as a space. Malformed escapes and
+// unknown references stay literal. A view that would equal the previous one
+// is left out.
 func decodedViews(data []byte) [][]byte {
 	views := [][]byte{data}
 	unescaped := data
 	if bytes.Contains(data, []byte{'\\', 'u'}) {
 		unescaped = decodeUnicodeEscapes(data)
+		views = append(views, unescaped)
+	}
+	if bytes.IndexByte(unescaped, '&') >= 0 {
+		unescaped = []byte(html.UnescapeString(string(unescaped)))
 		views = append(views, unescaped)
 	}
 	if bytes.IndexByte(unescaped, '%') >= 0 || bytes.IndexByte(unescaped, '+') >= 0 {

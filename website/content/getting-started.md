@@ -273,7 +273,7 @@ You can keep masq, another masking library or your own masking function and use 
 
 | Check | Independent of the detectors? |
 |---|---|
-| The whole canary, raw or in hex, base64, JSON, Go quoting or decimal bytes | Yes |
+| The whole canary, raw or in hex, base64, JSON, Go quoting or decimal bytes, also behind one layer each of `\u`, HTML and percent escapes | Yes |
 | `WithCanaryFragments(16)`: any raw piece of the canary of 16 bytes or more | Yes |
 | A detector scan of the output | No: a value both sides miss passes |
 | `Expect` and `ExpectJSON` | You choose what must survive, such as an order ID |

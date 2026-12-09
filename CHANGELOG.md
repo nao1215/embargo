@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The mutation gate runs gomagi instead of gremlins and records new per-package floors with it, since its mutants differ; `make mutation MUTATION_FLAGS=--matrix` replaces `scripts/mutation_attribution.py` for attributing kills to tests.
 
+### Fixed
+
+- embargotest `Guard` finds a canary that the package output escapes. It searched only the raw representations, so a canary written through `url.QueryEscape`, an ASCII-only JSON encoder or `html/template` passed, while the Recorder already caught the first two. Guard now decodes the output as the Recorder does and reports the line holding the escaped canary.
+- embargotest finds the canary behind one layer of HTML character references. A canary with `+`, `'`, `"`, `<`, `>` or `&` given to `WithCanary` and rendered with `html/template` or `html.EscapeString` became `&#43;`, `&#39;` and the like and passed Check and Guard.
+- `CheckValue` also writes the value through JSON, slog and fmt `%v` and `%+v` inside an exported struct field, and, when the value is a pointer, writes the value it points to through every path. A type that masks only through pointer-receiver methods passed when constructed as a pointer, yet printed its contents when held by value in a struct or passed to a logger.
+
 ### Security
 
 - The gRPC adapter requires golang.org/x/net v0.64.0, which fixes CVE-2026-97044 (CPU use in IDNA processing) and CVE-2026-97047 (CPU use in ReverseProxy trailer forwarding).

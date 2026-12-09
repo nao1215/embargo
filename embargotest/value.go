@@ -8,6 +8,7 @@ import (
 	"fmt"
 	htmltemplate "html/template"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ const (
 
 // CheckValue exercises a constructed canary value through fmt, JSON, XML, TextMarshaler, templates, slog and wrapped errors. Reports identify the leaking path without printing the value.
 //
-// Direct fmt checks use %v, %+v, %#v, %s, %q and %x; an unexported-field check uses the three v forms, where fmt bypasses output methods. Missing TextMarshaler, serializer errors and panics fail because an unsupported path provides no evidence of safe output.
+// Direct fmt checks use %v, %+v, %#v, %s, %q and %x; an unexported-field check uses the three v forms, where fmt bypasses output methods. The value is also placed in an exported struct field and written through JSON, slog and fmt %v and %+v, as a logged request or record would hold it; these paths are named field/. When the constructed value is a non-nil pointer, the value it points to goes through every path as well, named pointee/, because a copy of that value, such as a struct field or a direct log argument, does not have the pointer method set. A mask defined only on pointer receivers therefore fails. Missing TextMarshaler, serializer errors and panics fail because an unsupported path provides no evidence of safe output.
 //
 // Diagnostic output containing %! or !ERROR: and slog groups deeper than 64 fail conservatively. Constructors must terminate. Use this for an application-owned password type, Secret or initialized Input; it checks formatting, not Reveal or memory secrecy.
 func CheckValue(tb testing.TB, construct func(canary string) any) (safe bool) {
@@ -38,15 +39,36 @@ func CheckValue(tb testing.TB, construct func(canary string) any) (safe bool) {
 	value := construct(defaultCanary)
 	completed = true
 	needles := representations([]byte(defaultCanary))
-	for _, path := range []string{"fmt/%v", "fmt/%+v", "fmt/%#v", "fmt/%s", "fmt/%q", "fmt/%x", "fmt/unexported/%v", "fmt/unexported/%+v", "fmt/unexported/%#v", "json", "xml", "text", "text/template", "html/template", valueSlogText, valueSlogJSON, "error/%v", "error/%w"} {
-		data, ok := formatValue(path, value)
+	safe = checkValuePaths(tb, "", value, needles)
+	// Only one level is followed: a pointer to a pointer already fails the
+	// direct fmt paths, which print an address diagnostic.
+	if pointer := reflect.ValueOf(value); pointer.Kind() == reflect.Pointer && !pointer.IsNil() {
+		safe = checkValuePaths(tb, "pointee/", pointer.Elem().Interface(), needles) && safe
+	}
+	return safe
+}
+
+// checkValuePaths writes value through every path and reports each failure
+// with prefix before the path name.
+func checkValuePaths(tb testing.TB, prefix string, value any, needles [][]byte) bool {
+	tb.Helper()
+	// A field/ path wraps the value in an exported struct field first. The
+	// field holds a copy, as a struct literal or a log argument would.
+	paths := [...]string{"fmt/%v", "fmt/%+v", "fmt/%#v", "fmt/%s", "fmt/%q", "fmt/%x", "fmt/unexported/%v", "fmt/unexported/%+v", "fmt/unexported/%#v", "json", "xml", "text", "text/template", "html/template", valueSlogText, valueSlogJSON, "error/%v", "error/%w", "field/json", "field/" + valueSlogText, "field/" + valueSlogJSON, "field/fmt/%v", "field/fmt/%+v"}
+	safe := true
+	for _, path := range paths {
+		name, subject := prefix+path, value
+		if rest, field := strings.CutPrefix(path, "field/"); field {
+			path, subject = rest, struct{ Value any }{Value: value}
+		}
+		data, ok := formatValue(path, subject)
 		if !ok {
-			tb.Error("embargotest: unsupported or failed value path: " + path)
+			tb.Error("embargotest: unsupported or failed value path: " + name)
 			safe = false
 			continue
 		}
 		if containsCanary(data, needles) {
-			tb.Error("embargotest: value leaked through " + path)
+			tb.Error("embargotest: value leaked through " + name)
 			safe = false
 		}
 	}

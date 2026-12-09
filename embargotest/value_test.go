@@ -183,3 +183,91 @@ func TestValueSlogGroupDepthBoundary(t *testing.T) {
 		}
 	}
 }
+
+// pointerPassword masks only through its pointer method set, so a copy of the
+// value held in a struct or logged directly prints the field.
+type pointerPassword struct{ value string }
+
+func (*pointerPassword) String() string               { return injectedMarker }
+func (*pointerPassword) LogValue() slog.Value         { return slog.StringValue(injectedMarker) }
+func (*pointerPassword) MarshalJSON() ([]byte, error) { return []byte(`"` + injectedMarker + `"`), nil }
+func (*pointerPassword) MarshalText() ([]byte, error) { return []byte(injectedMarker), nil }
+
+// exportedPassword exposes its value in an exported field and masks it only
+// through the pointer method set.
+type exportedPassword struct{ Value string }
+
+func (*exportedPassword) String() string       { return injectedMarker }
+func (*exportedPassword) LogValue() slog.Value { return slog.StringValue(injectedMarker) }
+func (*exportedPassword) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + injectedMarker + `"`), nil
+}
+func (*exportedPassword) MarshalText() ([]byte, error) { return []byte(injectedMarker), nil }
+
+func TestCheckValueTriesThePointee(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		build func(string) any
+		paths []string
+	}{
+		{"pointer methods over an unexported field", func(s string) any { return &pointerPassword{s} }, []string{"pointee/fmt/%v", "pointee/slog/text", "pointee/field/fmt/%v", "pointee/field/slog/text"}},
+		{"pointer methods over an exported field", func(s string) any { return &exportedPassword{s} }, []string{"pointee/json", "pointee/slog/json", "pointee/field/json", "pointee/field/slog/json", "pointee/field/fmt/%+v"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &valueProbe{TB: t}
+			if CheckValue(p, tc.build) {
+				t.Fatal("a mask on the pointer method set only was accepted")
+			}
+			messages := strings.Join(p.messages, "\n")
+			for _, path := range tc.paths {
+				if !strings.Contains(messages, "leaked through "+path+"\n") && !strings.HasSuffix(messages, "leaked through "+path) {
+					t.Errorf("missing %s in %s", path, messages)
+				}
+			}
+		})
+	}
+}
+
+//nolint:govet // The case table keeps names first for readability.
+func TestCheckValueAcceptsPointersToSafeValues(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		build func(string) any
+	}{
+		{"pointer to Secret", func(s string) any {
+			v := embargo.NewSecret(s)
+			return &v
+		}},
+		{"pointer to Input", func(s string) any {
+			var v embargo.Input[string]
+			if err := v.UnmarshalText([]byte(s)); err != nil {
+				panic("fixture failed")
+			}
+			return &v
+		}},
+		{"Secret in a struct", func(s string) any { return maskedError{embargo.NewSecret(s)} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &valueProbe{TB: t}
+			if !CheckValue(p, tc.build) {
+				t.Fatal("safe value rejected", p.messages)
+			}
+		})
+	}
+}
+
+func TestCheckValueTriesAnExportedStructField(t *testing.T) {
+	t.Parallel()
+	p := &valueProbe{TB: t}
+	CheckValue(p, func(s string) any { return s })
+	messages := strings.Join(p.messages, "\n")
+	for _, path := range []string{"field/json", "field/slog/text", "field/slog/json", "field/fmt/%v", "field/fmt/%+v"} {
+		if !strings.Contains(messages, "leaked through "+path) {
+			t.Errorf("missing %s in %s", path, messages)
+		}
+	}
+}

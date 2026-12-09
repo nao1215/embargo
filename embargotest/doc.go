@@ -12,10 +12,11 @@
 // JSON with and without HTML escaping, Go
 // quoting with and without ASCII escaping (%q and %+q), a decimal byte slice and
 // a big-endian decimal integer, also when it is split across writes. Each of
-// these is also found after one layer of JSON \u escapes and one layer of
-// percent escapes, with + read both ways, are decoded from the output, so
-// url.QueryEscape, url.PathEscape and character-by-character escaping are
-// leaks. WithCanaryFragments opts into raw contiguous pieces of at least 16
+// these is also found after one layer of JSON \u escapes, one layer of HTML
+// character references and one layer of percent escapes, with + read both
+// ways, are decoded from the output in that order, so url.QueryEscape,
+// url.PathEscape, html/template, html.EscapeString and character-by-character
+// escaping are leaks. Guard applies the same decoding to package output. WithCanaryFragments opts into raw contiguous pieces of at least 16
 // bytes. MIME-wrapped base64 is not matched; decode it before recording.
 // Smaller or derived values, deeper encoding layers and compressed or binary
 // exports also need explicit decoding.

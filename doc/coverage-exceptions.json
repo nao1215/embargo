@@ -8,8 +8,8 @@
   },
   {
     "file": "embargotest/canary.go",
-    "start": 20,
-    "end": 22,
+    "start": 21,
+    "end": 23,
     "sha256": "84575a5af41c6d69f1abec9e707f345adfaf0f87dddb0c28c742382d829b2a77",
     "reason": "encoding/json.Marshal receives a string; the standard library cannot return an encoding error for this type."
   },
