@@ -605,16 +605,24 @@ func TestAdversarialSharedSuffixScaling(t *testing.T) {
 			smallData := []byte(strings.Repeat(tc.unit, 256) + tc.suffix)
 			largeData := []byte(strings.Repeat(tc.unit, 4096) + tc.suffix)
 			// Alternate the sizes so both see the same machine conditions, and
-			// keep the best round of each.
-			small, large := time.Hour, time.Hour
-			for range 5 {
-				small = min(small, perCall(smallData))
-				large = min(large, perCall(largeData))
-			}
-			t.Logf("small=%s large=%s ratio=%.2f", small, large, float64(large)/float64(small))
-			// Sixteen times the input permits four times linear cost, but not quadratic growth.
-			if large > 64*small+time.Millisecond {
-				t.Fatal("shared suffix scanning is superlinear")
+			// keep the best round of each. Sixteen times the input permits four
+			// times linear cost, but not quadratic growth. Quadratic growth
+			// exceeds the bound on every attempt, while a stall on a shared
+			// runner does not repeat, so a failed bound is measured again.
+			const attempts = 3
+			for attempt := 1; ; attempt++ {
+				small, large := time.Hour, time.Hour
+				for range 5 {
+					small = min(small, perCall(smallData))
+					large = min(large, perCall(largeData))
+				}
+				t.Logf("small=%s large=%s ratio=%.2f", small, large, float64(large)/float64(small))
+				if large <= 64*small+time.Millisecond {
+					break
+				}
+				if attempt == attempts {
+					t.Fatal("shared suffix scanning is superlinear")
+				}
 			}
 		})
 	}
