@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"math/big"
 	"strconv"
 	"strings"
@@ -60,24 +61,35 @@ func representations(canary []byte) [][]byte {
 }
 
 // containsCanary reports any representation in data, also after one layer of
-// JSON backslash-u escapes and one layer of percent escapes are decoded, so
-// output that escapes the canary character by character, as url.QueryEscape
-// and an ASCII-only JSON encoder do, is still a leak.
+// JSON backslash-u escapes, one layer of HTML character references and one
+// layer of percent escapes are decoded, so output that escapes the canary
+// character by character, as url.QueryEscape, html/template and an ASCII-only
+// JSON encoder do, is still a leak.
 func containsCanary(data []byte, needles [][]byte) bool {
 	for _, view := range decodedViews(data) {
-		for _, needle := range needles {
-			if len(needle) > 0 && bytes.Contains(view, needle) {
-				return true
-			}
+		if containsNeedle(view, needles) {
+			return true
 		}
 	}
 	return false
 }
 
-// decodedViews returns data, its backslash-u decoding, and that decoding with
-// percent escapes decoded once with plus kept and once with plus as a space.
-// Malformed escapes stay literal. A view that would equal the previous one is
-// left out.
+func containsNeedle(view []byte, needles [][]byte) bool {
+	for _, needle := range needles {
+		if len(needle) > 0 && bytes.Contains(view, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// decodedViews returns data, its backslash-u decoding, that decoding with HTML
+// character references decoded, and percent decodings, once with plus kept and
+// once with plus as a space, of both the backslash-u decoding and the HTML
+// decoding. HTML decoding reads some references without a semicolon, so it
+// can alter a percent-escaped canary and does not replace the text before it.
+// Malformed escapes and unknown references stay literal. A view that would
+// equal the one it is decoded from is left out.
 func decodedViews(data []byte) [][]byte {
 	views := [][]byte{data}
 	unescaped := data
@@ -85,10 +97,21 @@ func decodedViews(data []byte) [][]byte {
 		unescaped = decodeUnicodeEscapes(data)
 		views = append(views, unescaped)
 	}
-	if bytes.IndexByte(unescaped, '%') >= 0 || bytes.IndexByte(unescaped, '+') >= 0 {
-		views = append(views, decodePercent(unescaped, false), decodePercent(unescaped, true))
+	views = appendPercentViews(views, unescaped)
+	if bytes.IndexByte(unescaped, '&') >= 0 {
+		htmlDecoded := []byte(html.UnescapeString(string(unescaped)))
+		views = appendPercentViews(append(views, htmlDecoded), htmlDecoded)
 	}
 	return views
+}
+
+// appendPercentViews appends both percent decodings of data when it has a
+// percent sign or a plus.
+func appendPercentViews(views [][]byte, data []byte) [][]byte {
+	if bytes.IndexByte(data, '%') < 0 && bytes.IndexByte(data, '+') < 0 {
+		return views
+	}
+	return append(views, decodePercent(data, false), decodePercent(data, true))
 }
 
 // decodeUnicodeEscapes decodes every backslash, u and four hex digits as

@@ -1,6 +1,8 @@
 package embargotest
 
 import (
+	"fmt"
+	"html"
 	"slices"
 	"strings"
 	"testing"
@@ -187,5 +189,78 @@ func TestGuardJoinedNamesAreScanned(t *testing.T) {
 	capture := &guardCapture{data: [2][]byte{[]byte(frames + "leak"), nil}}
 	if guardTests(capture, 0, []embargo.Finding{{Start: len(frames), End: len(frames) + 4}}, policy) != "[redacted test name]" {
 		t.Fatal("joined-name detector bypassed")
+	}
+}
+
+func TestGuardFindsEscapedCanary(t *testing.T) {
+	t.Parallel()
+	canary := "fake+'\"-secret-0123456789"
+	var percent, unicodeEscaped []byte
+	for _, b := range []byte(canary) {
+		percent = fmt.Appendf(percent, "%%%02X", b)
+		unicodeEscaped = fmt.Appendf(unicodeEscaped, "%cu%04x", '\\', b)
+	}
+	for _, tc := range []struct{ name, output string }{
+		{"every byte percent-encoded", "=== RUN   TestLeak\nstate=" + string(percent) + "\n"},
+		{"JSON escape of every byte", "=== RUN   TestLeak\n{\"state\":\"" + string(unicodeEscaped) + "\"}\n"},
+		{"html.EscapeString", "=== RUN   TestLeak\n<p>" + html.EscapeString(canary) + "</p>\n"},
+		{"HTML escaping across lines", "=== RUN   TestLeak\n" + html.EscapeString("fake+'\"-secret\n-0123456789") + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			planted := canary
+			if strings.Contains(tc.name, "across lines") {
+				planted = "fake+'\"-secret\n-0123456789"
+			}
+			policy := guardPolicy([]Option{WithCanary([]byte(planted)), WithScanner(embargo.NewScanner(embargo.WithKinds()))})
+			capture := &guardCapture{data: [2][]byte{[]byte(tc.output), nil}}
+			leaks, failed := guardLeaks(capture.data[0], policy)
+			if failed || len(leaks) == 0 {
+				t.Fatalf("escaped canary missed in %q", tc.output)
+			}
+			if got := guardTests(capture, 0, leaks, policy); got != "TestLeak" {
+				t.Fatalf("attributed to %q", got)
+			}
+		})
+	}
+	policy := guardPolicy([]Option{WithCanary([]byte(canary)), WithScanner(embargo.NewScanner(embargo.WithKinds()))})
+	if leaks, failed := guardLeaks([]byte("=== RUN   TestClean\nfake&#43;public%2D0123456789\n"), policy); failed || len(leaks) != 0 {
+		t.Fatalf("clean output reported: %v", leaks)
+	}
+}
+
+func TestGuardMergedRanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		ranges, want []embargo.Finding
+	}{
+		{"empty", nil, nil},
+		{"unsorted and disjoint", []embargo.Finding{{Start: 8, End: 10}, {Start: 1, End: 3}}, []embargo.Finding{{Start: 1, End: 3}, {Start: 8, End: 10}}},
+		{"overlapping and touching", []embargo.Finding{{Start: 4, End: 9}, {Start: 1, End: 5}, {Start: 9, End: 12}, {Start: 2, End: 3}}, []embargo.Finding{{Start: 1, End: 12}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := guardMergedRanges(tc.ranges); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGuardDecodedLinesSkipOnlyLinesWithRawSpans(t *testing.T) {
+	t.Parallel()
+	canary := "fake+'\"-secret-0123456789"
+	raw := "=== RUN   TestRaw\n" + canary + "\n"
+	escaped := "=== RUN   TestEscaped\n" + html.EscapeString(canary) + "\n"
+	filler := "a\nb\n"
+	data := []byte(raw + filler + escaped + raw)
+	policy := guardPolicy([]Option{WithCanary([]byte(canary)), WithScanner(embargo.NewScanner(embargo.WithKinds()))})
+	rawSpans := guardRawCanaryRanges(data, policy.needles)
+	got := guardDecodedCanaryLines(data, policy.needles, rawSpans)
+	start := len(raw) + len(filler) + len("=== RUN   TestEscaped\n")
+	want := []embargo.Finding{{Start: start, End: start + len(html.EscapeString(canary))}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

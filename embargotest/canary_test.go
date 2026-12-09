@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
+	htmltemplate "html/template"
 	"io"
 	"log/slog"
 	"math/big"
@@ -15,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -374,6 +377,58 @@ func TestCanaryBase64DiffersInTheFirstSymbol(t *testing.T) {
 		data := []byte(encoding.EncodeToString(other))
 		if containsCanary(data, representations(canary)) {
 			t.Errorf("%q was reported as the canary", data)
+		}
+	}
+}
+
+func TestCanaryHTMLCharacterReferences(t *testing.T) {
+	t.Parallel()
+	canary := "fake+'\"<&>-secret-0123456789"
+	var rendered bytes.Buffer
+	if err := htmltemplate.Must(htmltemplate.New("page").Parse(`<p title="{{.}}">{{.}}</p>`)).Execute(&rendered, canary); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, output string }{
+		{"html/template", rendered.String()},
+		{"html.EscapeString", "<p>" + html.EscapeString(canary) + "</p>"},
+		{"named references", "fake&plus;&apos;&quot;&lt;&amp;&gt;-secret-0123456789"},
+		{"hexadecimal references", "fake&#x2b;&#x27;&#x22;&#x3c;&#x26;&#x3e;-secret-0123456789"},
+		{"query URL inside an HTML attribute", `<a href="` + html.EscapeString("/cb?a=1&state="+url.QueryEscape(canary)) + `">`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if !containsCanary([]byte(tc.output), representations([]byte(canary))) {
+				t.Fatalf("canary missed in %q", tc.output)
+			}
+		})
+	}
+	if containsCanary([]byte("fake&#43;&#39;-public-0123456789 &amp;"), representations([]byte(canary))) {
+		t.Fatal("unrelated HTML output detected")
+	}
+}
+
+func TestRecorderFindsCanaryRenderedByHTMLTemplate(t *testing.T) {
+	t.Parallel()
+	p := &probeTB{TB: t}
+	r := New(p, WithCanary([]byte("fake+'\"-secret-0123456789")))
+	if err := htmltemplate.Must(htmltemplate.New("page").Parse(`<p>{{.}}</p>`)).Execute(r.Writer("page"), string(r.Canary())); err != nil {
+		t.Fatal(err)
+	}
+	r.Expect("page", func(data []byte) bool { return bytes.HasPrefix(data, []byte("<p>")) })
+	r.Check()
+	if want := []string{"embargotest: the fake secret appeared in captured output: page"}; !slices.Equal(p.messages, want) {
+		t.Fatalf("got %q, want %q", p.messages, want)
+	}
+}
+
+func TestCanaryPercentDecodingKeepsTheTextBeforeHTMLDecoding(t *testing.T) {
+	t.Parallel()
+	// html.UnescapeString reads &notin without its semicolon, so decoding HTML
+	// before percent escapes would change the escaped form of this canary.
+	canary := "fake&notin;-secret-0123456789"
+	for _, output := range []string{url.PathEscape(canary), url.QueryEscape(canary)} {
+		if !containsCanary([]byte(output), representations([]byte(canary))) {
+			t.Errorf("canary missed in %q", output)
 		}
 	}
 }
