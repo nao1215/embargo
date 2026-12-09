@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -413,8 +414,21 @@ func TestRecorderFindsCanaryRenderedByHTMLTemplate(t *testing.T) {
 	if err := htmltemplate.Must(htmltemplate.New("page").Parse(`<p>{{.}}</p>`)).Execute(r.Writer("page"), string(r.Canary())); err != nil {
 		t.Fatal(err)
 	}
+	r.Expect("page", func(data []byte) bool { return bytes.HasPrefix(data, []byte("<p>")) })
 	r.Check()
-	if p.errors == 0 {
-		t.Fatal("html/template output with the canary passed Check")
+	if want := []string{"embargotest: the fake secret appeared in captured output: page"}; !slices.Equal(p.messages, want) {
+		t.Fatalf("got %q, want %q", p.messages, want)
+	}
+}
+
+func TestCanaryPercentDecodingKeepsTheTextBeforeHTMLDecoding(t *testing.T) {
+	t.Parallel()
+	// html.UnescapeString reads &notin without its semicolon, so decoding HTML
+	// before percent escapes would change the escaped form of this canary.
+	canary := "fake&notin;-secret-0123456789"
+	for _, output := range []string{url.PathEscape(canary), url.QueryEscape(canary)} {
+		if !containsCanary([]byte(output), representations([]byte(canary))) {
+			t.Errorf("canary missed in %q", output)
+		}
 	}
 }

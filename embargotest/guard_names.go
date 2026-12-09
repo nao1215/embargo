@@ -52,21 +52,44 @@ func guardRawCanaryRanges(data []byte, needles [][]byte) []embargo.Finding {
 }
 
 // guardDecodedCanaryLines returns each line, without its newline, holding a
-// canary that no raw span already covers.
+// canary that no raw span already covers. Raw spans are merged and sorted once
+// and a cursor follows the increasing line starts, so a line costs amortized
+// constant overlap checks however many raw spans the output has.
 func guardDecodedCanaryLines(data []byte, needles [][]byte, raw []embargo.Finding) []embargo.Finding {
+	covered := guardMergedRanges(raw)
 	var lines []embargo.Finding
+	next := 0
 	for start := 0; start < len(data); {
 		end := len(data)
 		if index := bytes.IndexByte(data[start:], '\n'); index >= 0 {
 			end = start + index
 		}
-		line := guardWrite{start: start, end: end}
-		if !guardWriteLeaks(line, raw) && containsCanary(data[start:end], needles) {
+		for next < len(covered) && covered[next].End <= start {
+			next++
+		}
+		overlaps := next < len(covered) && covered[next].Start < end
+		if !overlaps && containsCanary(data[start:end], needles) {
 			lines = append(lines, embargo.Finding{Start: start, End: end})
 		}
 		start = end + 1
 	}
 	return lines
+}
+
+// guardMergedRanges returns the union of ranges as disjoint spans sorted by
+// start, so their ends increase too.
+func guardMergedRanges(ranges []embargo.Finding) []embargo.Finding {
+	sorted := slices.Clone(ranges)
+	slices.SortFunc(sorted, func(a, b embargo.Finding) int { return a.Start - b.Start })
+	var merged []embargo.Finding
+	for _, r := range sorted {
+		if last := len(merged) - 1; last >= 0 && r.Start <= merged[last].End {
+			merged[last].End = max(merged[last].End, r.End)
+			continue
+		}
+		merged = append(merged, embargo.Finding{Start: r.Start, End: r.End})
+	}
+	return merged
 }
 
 // guardCanaryEnd returns the shortest prefix length of data that contains the
