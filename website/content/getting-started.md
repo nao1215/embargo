@@ -243,7 +243,7 @@ Add one line to a package's tests:
 
 `func TestMain(m *testing.M) { os.Exit(embargotest.Guard(m)) }`
 
-Guard runs the package tests again under a supervisor and fails when a fake secret, in any common encoding, or a detected value appears in stdout, stderr, the default slog logger, `t.Log` output or child processes. Each leaking line is replaced by a marker such as `[embargotest: withheld line: email]` and the rest of the output, failures included, is still printed; test names are scanned too, so name subtests neutrally or allow the value. The default limit is 1 MiB, and the deadline is one minute past `go test -timeout`; `WithMaxBytes` and `WithTimeout` change them.
+Guard runs the package tests again under a supervisor and fails when a fake secret, in any common encoding, or a detected value appears in stdout, stderr, the default slog logger, `t.Log` output or child processes. Each leaking line is replaced by a marker such as `[embargotest: withheld line: email]` and the rest of the output, failures included, is still printed, also when the output passes the limit or the deadline, where an unfinished last line is withheld; test names are scanned too, so name subtests neutrally or allow the value. The default limit is 1 MiB, and the deadline is one minute past `go test -timeout`; `WithMaxBytes` and `WithTimeout` change them.
 
 For one test, a recorder checks that the expected output is there and the planted canary is not:
 
