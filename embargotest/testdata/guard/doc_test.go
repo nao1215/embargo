@@ -75,7 +75,7 @@ func TestPackageOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 	default:
-		t.Log("safe output")
+		t.Log("safe output\nsecond safe line")
 	}
 }
 

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- embargotest `Guard` no longer prints the `t.Log` output of passing and skipped tests when `go test` runs without `-v`, as `go test` itself does. Guard runs the tests with `-test.v=true` to follow them, so every log line of a clean run was printed. The output is still checked, and a withheld line stays visible.
 - embargotest `Guard` replays the checked output when the package exceeds the output limit or the test binary does not exit cleanly, with leaking lines withheld as usual. It printed nothing in these cases, so the failure that produced the output could not be seen.
 
 ### Fixed

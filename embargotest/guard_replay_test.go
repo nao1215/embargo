@@ -195,3 +195,36 @@ func TestGuardReplayWithholdsTheUnfinishedLineOfACutStream(t *testing.T) {
 		t.Fatalf("code %d, stdout %q", code, stdout.String())
 	}
 }
+
+func TestGuardReplayHidesPassingLogsOnStdoutOnly(t *testing.T) {
+	t.Parallel()
+	line := "    a_test.go:1: note\n"
+	capture := &guardCapture{data: [2][]byte{[]byte(line), []byte(line)}}
+	capture.logs.hidden = []guardRange{{0, len(line)}}
+	var stdout, stderr bytes.Buffer
+	if code := guardReplay(capture, guardPolicy(nil), [2]io.Writer{&stdout, &stderr}, false); code != 0 || stdout.Len() != 0 || stderr.String() != line {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+}
+
+// joinDetector reports "alpha\nbeta" only when the two lines are adjacent.
+type joinDetector struct{}
+
+func (joinDetector) Scan(data []byte) []embargo.Finding {
+	if i := bytes.Index(data, []byte("alpha\nbeta")); i >= 0 {
+		return []embargo.Finding{{Start: i, End: i + len("alpha\nbeta"), Kind: "join_word", Confidence: 1}}
+	}
+	return nil
+}
+
+func TestGuardReplayKeepsLogsWhenHidingThemJoinsALeak(t *testing.T) {
+	t.Parallel()
+	data := "alpha\n    a_test.go:1: safe\nbeta\n"
+	capture := &guardCapture{data: [2][]byte{[]byte(data), nil}}
+	capture.logs.hidden = []guardRange{{6, 27}}
+	policy := guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(joinDetector{})))})
+	var stdout, stderr bytes.Buffer
+	if code := guardReplay(capture, policy, [2]io.Writer{&stdout, &stderr}, false); code != 0 || stdout.String() != data {
+		t.Fatalf("code %d, stdout %q", code, stdout.String())
+	}
+}

@@ -44,18 +44,11 @@ const guardCutMarker = "[embargotest: withheld line: cut off]"
 func guardReplay(capture *guardCapture, policy *policy, writers [2]io.Writer, cut bool) int {
 	code := 0
 	for i, stream := range []string{"stdout", "stderr"} {
-		data, unfinished := capture.data[i], false
-		if cut && len(data) > 0 && data[len(data)-1] != '\n' {
-			data, unfinished = data[:bytes.LastIndexByte(data, '\n')+1], true
-		}
-		result := guardWithhold(data, policy)
+		result := guardCheckStream(capture, i, policy, cut)
 		if result.failed {
 			guardMessage("embargotest: scanner failed on " + stream + "; stream withheld")
 			code = 1
 			continue
-		}
-		if unfinished {
-			result.data = append(slices.Clip(result.data), guardCutMarker...)
 		}
 		if _, err := writers[i].Write(result.data); err != nil {
 			code = 1
@@ -74,6 +67,32 @@ func guardReplay(capture *guardCapture, policy *policy, writers [2]io.Writer, cu
 		code = 1
 	}
 	return code
+}
+
+// guardCheckStream checks captured stream i and renders its replay: leaking
+// lines withheld, the t.Log output of passing tests dropped from stdout when
+// framing is stripped, and under cut the unfinished last line withheld.
+func guardCheckStream(capture *guardCapture, i int, policy *policy, cut bool) guardWithheld {
+	data, unfinished := capture.data[i], false
+	if cut && len(data) > 0 && data[len(data)-1] != '\n' {
+		data, unfinished = data[:bytes.LastIndexByte(data, '\n')+1], true
+	}
+	result := guardWithhold(data, policy)
+	if result.failed {
+		return result
+	}
+	if i == 0 && !result.whole {
+		// Dropping lines can join context a detector reads across them, so the
+		// shorter replay is used only when it is checked clean as well.
+		hidden := guardHide(data, result.data, capture.logs.hidden)
+		if leaks, failed := guardLeaks(hidden, policy); !failed && len(leaks) == 0 {
+			result.data = hidden
+		}
+	}
+	if unfinished {
+		result.data = append(slices.Clip(result.data), guardCutMarker...)
+	}
+	return result
 }
 
 // guardWithhold replaces every line that holds the canary or a finding, and

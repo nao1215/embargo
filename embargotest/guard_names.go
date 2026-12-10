@@ -197,8 +197,11 @@ const (
 	guardNoFrame guardFrameOp = iota
 	// guardFrameStart is === RUN or === CONT.
 	guardFrameStart
-	// guardFrameStop is === PAUSE, --- PASS or --- SKIP.
+	// guardFrameStop is === PAUSE.
 	guardFrameStop
+	// guardFrameDone is --- PASS or --- SKIP, which end a test like
+	// guardFrameStop and drop its t.Log output without -test.v.
+	guardFrameDone
 	// guardFrameFail is --- FAIL, which ends a test like guardFrameStop but
 	// is printed without -v too.
 	guardFrameFail
@@ -216,10 +219,15 @@ func guardFrame(line []byte) (op guardFrameOp, name string) {
 			return frame.op, string(rest)
 		}
 	}
+	indent := len(text)
 	text = bytes.TrimLeft(text, " \t")
-	for _, frame := range []guardFramePrefix{{"--- PASS: ", guardFrameStop}, {"--- SKIP: ", guardFrameStop}, {"--- FAIL: ", guardFrameFail}} {
-		if rest, ok := bytes.CutPrefix(text, []byte(frame.prefix)); ok {
-			test, _, _ := bytes.Cut(rest, []byte(" ("))
+	indent -= len(text)
+	for _, frame := range []guardFramePrefix{{"--- PASS: ", guardFrameDone}, {"--- SKIP: ", guardFrameDone}, {"--- FAIL: ", guardFrameFail}} {
+		rest, ok := bytes.CutPrefix(text, []byte(frame.prefix))
+		test, _, _ := bytes.Cut(rest, []byte(" ("))
+		// A result is indented four spaces per subtest level, so a deeper line,
+		// such as a t.Log continuation of the same test, is output.
+		if ok && indent <= 4*bytes.Count(test, []byte("/")) {
 			return frame.op, string(test)
 		}
 	}
@@ -254,6 +262,9 @@ func (c *guardCapture) endLine(tail []byte) {
 	if op != guardNoFrame && !c.overflow {
 		c.frame(op, name)
 	}
+	if c.strip && op == guardNoFrame && !c.overflow {
+		c.logs.line(line, c.lineStart, len(c.data[0]))
+	}
 	c.lineStart = len(c.data[0])
 }
 
@@ -268,6 +279,7 @@ func (c *guardCapture) holdsLeak(line []byte) bool {
 // itself, if kept, ends at the current stdout length.
 func (c *guardCapture) frame(op guardFrameOp, name string) {
 	c.seq++
+	c.logs.frame(op, name)
 	switch op {
 	case guardFrameStart:
 		if _, running := c.open[name]; !running {
@@ -276,7 +288,7 @@ func (c *guardCapture) frame(op guardFrameOp, name string) {
 			}
 			c.open[name] = guardMark{offset: len(c.data[0]), seq: c.seq}
 		}
-	case guardFrameStop, guardFrameFail:
+	case guardFrameStop, guardFrameDone, guardFrameFail:
 		if start, running := c.open[name]; running {
 			delete(c.open, name)
 			if start.offset < c.lineStart || c.lastStderr > start.seq {

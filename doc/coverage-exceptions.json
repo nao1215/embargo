@@ -15,15 +15,15 @@
   },
   {
     "file": "embargotest/guard.go",
-    "start": 268,
-    "end": 270,
+    "start": 271,
+    "end": 273,
     "sha256": "1ba08dfeb6709927ede9415e871646cdedb853667b1439ceeb9739b0b7f9c190",
     "reason": "The emergency stderr write has no injectable sink; closing process-wide stderr would interfere with parallel tests. Real child failure diagnostics and replay errors are asserted separately."
   },
   {
     "file": "embargotest/guard.go",
-    "start": 86,
-    "end": 87,
+    "start": 88,
+    "end": 89,
     "sha256": "ac1bb0c8d1d7d3391956a06d13f49d434da763b4ca4c30c311bd39d26804ebc8",
     "reason": "The TestMain parent branch runs in compiled child fixtures; argument forwarding, safe replay and leak rejection are asserted by TestPackageGuard."
   },
@@ -134,8 +134,8 @@
   },
   {
     "file": "embargotest/guard.go",
-    "start": 62,
-    "end": 64,
+    "start": 64,
+    "end": 66,
     "sha256": "66d97f3454bef9093845dcaed202b826d579cbedd6ded0681ac78c08dc4721d8",
     "reason": "The TestMain child branch runs only inside a process Guard or Run started, whose coverage the parent profile does not merge; TestPackageGuard and TestRunChildEnvironment assert that such a child runs its tests without another supervisor."
   }
