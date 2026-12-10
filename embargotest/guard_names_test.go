@@ -316,3 +316,18 @@ func TestGuardStrippedEndFrameDoesNotOwnTheNextLine(t *testing.T) {
 		t.Fatalf("a leak after the stripped end frame was attributed to %q", got)
 	}
 }
+
+func TestGuardStrippedFrameDoesNotReachTheLimit(t *testing.T) {
+	t.Parallel()
+	line := strings.Repeat("o", 109) + "\n"
+	capture := &guardCapture{policy: guardPolicy(nil), maxBytes: 128, strip: true}
+	stream := &guardStream{capture: capture, index: 0}
+	for _, write := range []string{line, "--- PASS: ", "TestX (0.00s)\n"} {
+		if _, err := stream.Write([]byte(write)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if capture.overflow || string(capture.data[0]) != line || capture.retained != int64(len(line)) {
+		t.Errorf("overflow %v, retained %d, data %q; want the 110 ordinary bytes only", capture.overflow, capture.retained, capture.data[0])
+	}
+}

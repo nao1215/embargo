@@ -161,7 +161,7 @@ func guardParent(executable string, args []string, policy *policy, strip bool, s
 // while keeping the test runner's process globals unchanged. strip drops the
 // framing that only the forced -test.v=true produced.
 func guardCommand(ctx context.Context, cmd *exec.Cmd, policy *policy, strip bool, stdout, stderr io.Writer) int {
-	capture := &guardCapture{policy: policy, maxBytes: policy.maxBytes, strip: strip}
+	capture := newGuardCapture(policy, strip)
 	cmd.Stdout = &guardStream{capture: capture, index: 0}
 	cmd.Stderr = &guardStream{capture: capture, index: 1}
 	cmd.WaitDelay = childWaitDelay
@@ -194,6 +194,16 @@ func guardPolicy(opts []Option) *policy {
 	return newPolicy(guardDefaultTimeout(0), opts)
 }
 
+// newGuardCapture returns an empty capture under policy's byte limit.
+//
+// A frame line is never stripped when the canary contains a newline: such a
+// canary can begin inside a line shaped like a frame, and stripping that line
+// would hide its start. Test names hold no spaces or newlines, so no other
+// finding can begin in a frame line and continue on the next one.
+func newGuardCapture(policy *policy, strip bool) *guardCapture {
+	return &guardCapture{policy: policy, maxBytes: policy.maxBytes, strip: strip && !bytes.Contains(policy.canary, []byte{'\n'})}
+}
+
 type guardCapture struct {
 	policy       *policy
 	open         map[string]guardMark
@@ -216,8 +226,8 @@ type guardStream struct {
 
 // Write drains the child while retaining at most the shared capture limit.
 // Stdout is followed line by line so that test frames update the spans used
-// for attribution; a stripped frame stops counting once its line ends, so only
-// the line in flight can reach the limit.
+// for attribution; a complete frame line that is stripped never counts, and
+// only the part of a line written before its newline can reach the limit.
 func (w *guardStream) Write(data []byte) (int, error) {
 	c := w.capture
 	c.mu.Lock()
@@ -232,8 +242,7 @@ func (w *guardStream) Write(data []byte) (int, error) {
 			c.keep(0, rest)
 			break
 		}
-		c.keep(0, rest[:end])
-		c.endLine()
+		c.endLine(rest[:end])
 		rest = rest[end:]
 	}
 	return len(data), nil

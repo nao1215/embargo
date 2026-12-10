@@ -232,19 +232,26 @@ type guardFramePrefix struct {
 	op     guardFrameOp
 }
 
-// endLine handles the stdout line that just ended. A start frame opens a span
+// endLine completes the stdout line whose last bytes, through the newline, are
+// tail; earlier bytes of the line are already captured. A start frame opens a span
 // for its test and a stop or failure closes it; a span that saw no output is
 // dropped, so its state stays bounded by the output. Under strip, a frame that
 // only the forced -test.v=true produced is removed from the capture, and from
 // the limit, unless the line holds the canary or a finding, which keeps it
 // scanned and withheld like any output.
-func (c *guardCapture) endLine() {
-	line := c.data[0][c.lineStart:]
-	if op, name := guardFrame(line); !c.overflow && op != guardNoFrame {
-		if c.strip && op != guardFrameFail && !c.holdsLeak(line) {
-			c.retained -= int64(len(line))
-			c.data[0] = c.data[0][:c.lineStart]
-		}
+func (c *guardCapture) endLine(tail []byte) {
+	line := append(slices.Clone(c.data[0][c.lineStart:]), tail...)
+	op, name := guardFrame(line)
+	if c.strip && !c.overflow && op != guardNoFrame && op != guardFrameFail && !c.holdsLeak(line) {
+		// The frame is classified before its bytes count, so a stripped
+		// frame cannot overflow the limit; its earlier part is refunded.
+		c.retained -= int64(len(c.data[0]) - c.lineStart)
+		c.data[0] = c.data[0][:c.lineStart]
+		c.frame(op, name)
+		return
+	}
+	c.keep(0, tail)
+	if op != guardNoFrame && !c.overflow {
 		c.frame(op, name)
 	}
 	c.lineStart = len(c.data[0])

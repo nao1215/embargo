@@ -416,8 +416,9 @@ func TestRunChildEnvironment(t *testing.T) {
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	t.Setenv("GOCOVERDIR", coverDir)
 	// go test -cover gives the parent -test.gocoverdir, which a child built
-	// with coverage needs too; a build without coverage rejects the flag.
-	coverFlag := testing.CoverMode() != ""
+	// with coverage needs too; a binary run directly has it only when given.
+	parentFlag := flag.Lookup("test.gocoverdir")
+	coverFlag := parentFlag != nil && parentFlag.Value.String() != ""
 	r := New(t)
 	r.Expect("stdout", func(data []byte) bool {
 		return bytes.Contains(data, fmt.Appendf(nil, "guard=child testdata=true gorace=atexit_sleep_ms=0 gocoverdir=true coverflag=%t tmp=true\n", coverFlag))

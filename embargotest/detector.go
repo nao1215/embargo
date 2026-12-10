@@ -58,7 +58,7 @@ func (o valuesOption) apply(p *policy) bool {
 			return false
 		}
 		p.allowedValues[value] = true
-		p.allowedFolded[strings.ToLower(value)] = true
+		p.allowedFolded[asciiLower(value)] = true
 	}
 	return true
 }
@@ -69,9 +69,22 @@ func caseInsensitiveKind(kind embargo.Kind) bool {
 	return kind == embargo.KindETH || kind == embargo.KindEmail || kind == embargo.KindIPAddr || kind == embargo.KindIBAN || kind == embargo.KindSWIFTBIC
 }
 
+// asciiLower lowers only A to Z. Unicode case mapping would also fold
+// non-ASCII letters, such as the Kelvin sign into k, and so allow a different
+// address than the one listed.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
 // allowed reports whether a finding's value is allowed by kind or value.
 func (p *policy) allowed(kind embargo.Kind, value string) bool {
-	return p.allowedKinds[kind] || p.allowedValues[value] || caseInsensitiveKind(kind) && p.allowedFolded[strings.ToLower(value)]
+	return p.allowedKinds[kind] || p.allowedValues[value] || caseInsensitiveKind(kind) && p.allowedFolded[asciiLower(value)]
 }
 
 func (p *policy) scan(data []byte) (found, failed bool) {
@@ -119,14 +132,14 @@ func (r *Recorder) observeMetadata(sink string, data []byte) {
 // header values and interim responses are reported as "observed HTTP headers"
 // without positions.
 func (r *Recorder) contentReasons(captures map[string][]byte, interim [][]byte, metadataLeaks map[string]bool, metadataKinds map[string]map[embargo.Kind]bool, scannerFailed bool) []string {
-	found := sinkFindings{leaked: map[string]position{}, kinds: map[string]map[embargo.Kind][]position{}, failed: scannerFailed}
+	found := sinkFindings{leaked: map[string]position{}, kinds: map[string]map[embargo.Kind][]findingAt{}, failed: scannerFailed}
 	for sink, kinds := range metadataKinds {
 		name := r.metadataSinkName(sink)
 		if found.kinds[name] == nil {
-			found.kinds[name] = map[embargo.Kind][]position{}
+			found.kinds[name] = map[embargo.Kind][]findingAt{}
 		}
 		for kind := range kinds {
-			found.kinds[name][kind] = append(found.kinds[name][kind], position{})
+			found.kinds[name][kind] = append(found.kinds[name][kind], findingAt{})
 		}
 	}
 	for sink := range metadataLeaks {
@@ -150,11 +163,20 @@ func (r *Recorder) metadataSinkName(sink string) string {
 }
 
 // sinkFindings collects, per printable sink name, where the canary appeared and
-// the positions of each finding kind.
+// where each finding kind starts.
 type sinkFindings struct {
-	kinds  map[string]map[embargo.Kind][]position
+	kinds  map[string]map[embargo.Kind][]findingAt
 	leaked map[string]position
 	failed bool
+}
+
+// findingAt is the start offset of a finding in its capture, or a nil data
+// for a finding whose capture is not located. Offsets become lines and
+// columns only for the few positions a message shows, so a capture with many
+// findings is not rescanned for each of them.
+type findingAt struct {
+	data   []byte
+	offset int
 }
 
 // position is a 1-based line and byte column in a capture. A zero line means
@@ -186,13 +208,9 @@ func (r *Recorder) observeSink(found *sinkFindings, name string, located, captur
 	found.failed = found.failed || failed
 	for _, f := range findings {
 		if found.kinds[name] == nil {
-			found.kinds[name] = map[embargo.Kind][]position{}
+			found.kinds[name] = map[embargo.Kind][]findingAt{}
 		}
-		at := position{}
-		if located != nil {
-			at = linePosition(located, f.Start, true)
-		}
-		found.kinds[name][f.Kind] = append(found.kinds[name][f.Kind], at)
+		found.kinds[name][f.Kind] = append(found.kinds[name][f.Kind], findingAt{data: located, offset: f.Start})
 	}
 }
 
@@ -225,22 +243,22 @@ func (found *sinkFindings) reasons(r *Recorder) []string {
 
 // kindPositions renders each printable kind with up to maxPositions known
 // positions. Kinds that print the same, such as two custom kinds, merge.
-func kindPositions(r *Recorder, kinds map[embargo.Kind][]position) string {
-	byName := map[string][]position{}
-	for kind, positions := range kinds {
+func kindPositions(r *Recorder, kinds map[embargo.Kind][]findingAt) string {
+	byName := map[string][]findingAt{}
+	for kind, starts := range kinds {
 		name := r.policy.printableKind(kind)
-		byName[name] = append(byName[name], positions...)
+		byName[name] = append(byName[name], starts...)
 	}
 	parts := make([]string, 0, len(byName))
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
-		known := slices.DeleteFunc(slices.Clone(byName[name]), func(p position) bool { return p.line == 0 })
-		slices.SortFunc(known, func(a, b position) int { return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.column, b.column)) })
-		known = slices.Compact(known)
+		known := slices.DeleteFunc(slices.Clone(byName[name]), func(f findingAt) bool { return f.data == nil })
+		slices.SortFunc(known, func(a, b findingAt) int { return cmp.Compare(a.offset, b.offset) })
+		known = slices.CompactFunc(known, func(a, b findingAt) bool { return a.offset == b.offset })
 		part := name
 		if len(known) > 0 {
 			texts := make([]string, 0, maxPositions)
-			for _, p := range known[:min(len(known), maxPositions)] {
-				texts = append(texts, p.String())
+			for _, f := range known[:min(len(known), maxPositions)] {
+				texts = append(texts, linePosition(f.data, f.offset, true).String())
 			}
 			part += " at " + strings.Join(texts, ", ")
 			if extra := len(known) - len(texts); extra > 0 {

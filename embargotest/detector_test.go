@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -338,6 +339,7 @@ func TestAllowedValuesIgnoreCaseOnlyWhereKindsDo(t *testing.T) {
 		{"IBAN in lower case", "DE89370400440532013000", "iban de89370400440532013000", true},
 		{"BIC in lower case", "DEUTDEFF", "bic deutdeff", true},
 		{"credential differing only in case stays a finding", "password=Hunter2abc", "password=hunter2abc", false},
+		{"a non-ASCII letter that lowers to ASCII is not folded", "\u212Aate@example.com", "user kate@example.com", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -360,4 +362,20 @@ func percentEveryByte(text string) string {
 		escaped = append(escaped, fmt.Sprintf("%%%02X", text[i]))
 	}
 	return strings.Join(escaped, "")
+}
+
+func TestFailurePositionsStayFastForManyFindings(t *testing.T) {
+	t.Parallel()
+	line := "a@example.com\n"
+	output := []byte(strings.Repeat(line, int(defaultMaxBytes)/len(line)))
+	p := &probeTB{TB: t}
+	r := New(p)
+	write(t, r, "app.log", output)
+	r.Expect("app.log", func([]byte) bool { return true })
+	r.Check()
+	p.finish()
+	want := "embargotest: sensitive data appeared in captured output: app.log (email at line 1 column 1, line 2 column 1, line 3 column 1 and " + strconv.Itoa(len(output)/len(line)-3) + " more)"
+	if !slices.Contains(p.messages, want) {
+		t.Errorf("messages = %q, want %q", p.messages, want)
+	}
 }

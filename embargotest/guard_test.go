@@ -597,3 +597,16 @@ func TestGuardEmptyStderrWriteIsNotOutput(t *testing.T) {
 		t.Fatalf("an empty write kept state: writes %v, spans %v", capture.stderrWrites, capture.spans)
 	}
 }
+
+func TestGuardKeepsFramingWhenTheCanarySpansLines(t *testing.T) {
+	t.Parallel()
+	canary := "=== RUN   Secret\nvalue-tail-0123456"
+	policy := guardPolicy([]Option{WithCanary([]byte(canary))})
+	capture := newGuardCapture(policy, true)
+	if _, err := (&guardStream{capture: capture, index: 0}).Write([]byte(canary + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !containsCanary(capture.data[0], policy.needles) {
+		t.Errorf("stripping a frame line removed the start of a canary: %q", capture.data[0])
+	}
+}
