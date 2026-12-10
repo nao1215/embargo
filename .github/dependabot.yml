@@ -29,11 +29,11 @@ updates:
       interval: monthly
     open-pull-requests-limit: 10
     ignore:
-      # ferret-scan 2.5.0 and later require Go 1.27, while the tests module
+      # ferret-scan 2.4.4 and later require Go 1.27, while the tests module
       # still runs on the previous Go series to back the library's support
       # for it. Remove this when that series leaves the CI matrix.
       - dependency-name: "github.com/awslabs/ferret-scan/v2"
-        versions: [">= 2.5.0"]
+        versions: [">= 2.4.4"]
     groups:
       test-tools:
         applies-to: version-updates
