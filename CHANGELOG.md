@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-10
+
 ### Added
 
 - embargotest `WithAllowedValueFunc` allows findings by a predicate on their kind and value, for values an application derives at run time, such as keyed-hash pseudonyms of session IDs that change every run. `WithAllowedValues` accepts only values known before the run, so such a test had to allow the whole credential kind.
