@@ -438,7 +438,7 @@ func FuzzAdversarialBudgets(f *testing.F) {
 }
 
 func FuzzCredentialGrammar(f *testing.F) {
-	for _, value := range []string{"synthetic", `quote" slash\`, "Class@deadbeef", "long-path/component", redactionMarker} {
+	for _, value := range []string{"synthetic", `quote" slash\`, "Class@deadbeef", "long-path/component", redactionMarker, "(REDACTED", "***", "user=xxxxx"} {
 		f.Add(value, uint8(0))
 	}
 	f.Fuzz(func(t *testing.T, value string, form uint8) {
@@ -459,8 +459,80 @@ func FuzzCredentialGrammar(f *testing.F) {
 		}
 		text := key + "=" + string(raw)
 		masked := Mask(text, scanner.ScanString(text))
-		if value != "" && value != redactionMarker && !strings.Contains(masked, redactionMarker) {
+		// A value another masker already wrote (REDACTED, ***, xxxxx, possibly
+		// labelled and bracketed) is left as it is; any other byte is masked.
+		if value != "" && !strings.Contains(masked, redactionMarker) && !placeholderOnly(value) {
 			t.Fatal("quoted credential escaped masking")
 		}
 	})
+}
+
+// placeholderOnly reports whether value holds nothing a secret could be in:
+// only masking placeholders (the words REDACTED, FILTERED, MASKED and HIDDEN
+// in any case, runs of three or more '*', 'x' or 'X', the percent-encoded
+// [REDACTED]), identifiers used as name= or name: labels, and punctuation. It
+// is a looser model of what the credential detector treats as already
+// masked, so a value it accepts can still not carry a secret's letters or
+// digits.
+func placeholderOnly(value string) bool {
+	lower := strings.ToLower(value)
+	found := false
+	for at := 0; at < len(lower); {
+		if n := placeholderRun(lower, at); n > 0 {
+			found = true
+			at += n
+			continue
+		}
+		if n := placeholderLabel(lower, at); n > 0 {
+			at += n
+			continue
+		}
+		if c := lower[at]; c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= utf8.RuneSelf {
+			return false
+		}
+		at++
+	}
+	return found
+}
+
+// placeholderRun returns the length of a placeholder at lower[at] that no
+// identifier byte follows, or 0.
+func placeholderRun(lower string, at int) int {
+	n := 0
+	for _, word := range []string{"%5bredacted%5d", "redacted", "filtered", "masked", "hidden"} {
+		if strings.HasPrefix(lower[at:], word) {
+			n = len(word)
+			break
+		}
+	}
+	if c := lower[at]; n == 0 && (c == '*' || c == 'x') {
+		end := at
+		for end < len(lower) && lower[end] == c {
+			end++
+		}
+		if end-at >= 3 {
+			n = end - at
+		}
+	}
+	if n == 0 || at+n < len(lower) && isFuzzIdentifierByte(lower[at+n]) {
+		return 0
+	}
+	return n
+}
+
+// placeholderLabel returns the length of an identifier followed by '=' or
+// ':' at lower[at], separator included, or 0.
+func placeholderLabel(lower string, at int) int {
+	end := at
+	for end < len(lower) && isFuzzIdentifierByte(lower[end]) {
+		end++
+	}
+	if end == at || end == len(lower) || lower[end] != '=' && lower[end] != ':' {
+		return 0
+	}
+	return end + 1 - at
+}
+
+func isFuzzIdentifierByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z'
 }
