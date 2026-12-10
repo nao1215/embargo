@@ -63,6 +63,7 @@ type policy struct {
 	// allowedFolded holds the lower-case allowed values for kinds that
 	// ignore case.
 	allowedFolded map[string]bool
+	allowedFuncs  []valueFunc
 	scanner       *embargo.Scanner
 	needles       [][]byte
 	// invalidNames names the options that were rejected or contradict
@@ -77,7 +78,7 @@ type policy struct {
 
 // newPolicy applies opts over the defaults; nil options do nothing.
 func newPolicy(timeout time.Duration, opts []Option) *policy {
-	p := &policy{scanner: embargo.NewScanner(), canary: []byte(defaultCanary), maxBytes: defaultMaxBytes, timeout: timeout, allowedKinds: map[embargo.Kind]bool{}, allowedValues: map[string]bool{}, allowedFolded: map[string]bool{}, needles: nil, minFragment: 0, invalidNames: nil, invalid: false}
+	p := &policy{scanner: embargo.NewScanner(), canary: []byte(defaultCanary), maxBytes: defaultMaxBytes, timeout: timeout, allowedKinds: map[embargo.Kind]bool{}, allowedValues: map[string]bool{}, allowedFolded: map[string]bool{}, allowedFuncs: nil, needles: nil, minFragment: 0, invalidNames: nil, invalid: false}
 	for _, o := range opts {
 		if o != nil && !o.apply(p) {
 			p.reject(optionName(o))
@@ -109,6 +110,8 @@ func optionName(o Option) string {
 		return "WithAllowedKinds"
 	case valuesOption:
 		return "WithAllowedValues"
+	case valueFunc:
+		return "WithAllowedValueFunc"
 	default:
 		return "WithCanaryFragments"
 	}

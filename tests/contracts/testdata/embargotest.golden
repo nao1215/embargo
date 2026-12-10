@@ -2,6 +2,7 @@ func CheckValue(tb testing.TB, construct func(canary string) any) (safe bool)
 func Guard(m *testing.M, opts ...Option) int
 func New(tb testing.TB, opts ...Option) *Recorder
 func WithAllowedKinds(kinds ...embargo.Kind) Option
+func WithAllowedValueFunc(allow func(kind embargo.Kind, value string) bool) Option
 func WithAllowedValues(values ...string) Option
 func WithCanary(canary []byte) Option
 func WithCanaryFragments(minBytes int) Option

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -288,6 +289,24 @@ func ExampleWithAllowedValues() {
 
 		fmt.Fprint(recorder.Writer("out"), "alice@example.com")
 		recorder.Expect("out", func(data []byte) bool { return string(data) == "alice@example.com" })
+		return recorder.Check()
+	}))
+
+	// Output: true
+}
+
+func ExampleWithAllowedValueFunc() {
+	// The service logs a keyed-hash pseudonym of each session, which changes
+	// every run, so no fixed value can be listed with WithAllowedValues.
+	pseudonym := func(_ embargo.Kind, value string) bool {
+		return strings.HasPrefix(value, "h:") && len(value) == len("h:00000000")
+	}
+	fmt.Println(runExample(func(tb testing.TB) bool {
+		tb.Helper()
+		recorder := embargotest.New(tb, embargotest.WithAllowedValueFunc(pseudonym))
+
+		fmt.Fprint(recorder.Writer("out"), "session_id=h:3fa9c2d1")
+		recorder.Expect("out", func(data []byte) bool { return len(data) > 0 })
 		return recorder.Check()
 	}))
 
