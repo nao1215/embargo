@@ -471,6 +471,11 @@ func TestRecorderCheckNamesTheCause(t *testing.T) {
 			_, _ = r.Writer("").Write([]byte("ok")) //nolint:errcheck // The invalid name is the behavior under test.
 			r.Expect("app.log", func([]byte) bool { return true })
 		}, nil, []string{"embargotest: observation incomplete: an empty or over 128-byte sink name, or a nil validator"}},
+		{"two problems are both named", func(r *Recorder) {
+			write(t, r, "app.log", []byte("order 42 accepted by the service"))
+			_, _ = r.Writer("").Write([]byte("ok")) //nolint:errcheck // The invalid name is the behavior under test.
+			r.Expect("app.log", func([]byte) bool { return true })
+		}, []Option{WithMaxBytes(10)}, []string{"embargotest: observation incomplete: an empty or over 128-byte sink name, or a nil validator", "embargotest: observation incomplete: output exceeded WithMaxBytes (10 bytes)"}},
 		{"HTTP name used twice", func(r *Recorder) {
 			r.HTTP("api").WriteHeader(204)
 			r.HTTP("api").WriteHeader(204)

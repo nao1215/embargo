@@ -33,7 +33,7 @@ func (r *Recorder) run(ctx context.Context, executable, helper string, wantExit 
 	}
 	r.mu.Lock()
 	if r.checked || r.running != 0 {
-		r.problems |= problemRun
+		r.fail(problemRun)
 		r.mu.Unlock()
 		return errors.New("embargotest: child execution unavailable")
 	}
@@ -134,7 +134,7 @@ func validHelper(name string) bool {
 	return true
 }
 
-func (r *Recorder) markFailed()                     { r.mu.Lock(); r.problems |= problemRun; r.mu.Unlock() }
+func (r *Recorder) markFailed()                     { r.mu.Lock(); r.fail(problemRun); r.mu.Unlock() }
 func (r *Recorder) runFailure(message string) error { r.markFailed(); return errors.New(message) }
 
 // childCommand configures isolation and complete-output observers before execution.
@@ -154,12 +154,9 @@ func (r *Recorder) childCommand(ctx context.Context, executable, helper string, 
 	if coverDir := flag.Lookup("test.gocoverdir"); coverDir != nil && coverDir.Value.String() != "" {
 		cmd.Args = append(cmd.Args, "-test.gocoverdir="+coverDir.Value.String())
 	}
-	// The helper starts in the package directory, as go test starts the
-	// parent, so it reads testdata/ by relative path; temporary files go to
-	// a directory removed with the test.
-	if wd, err := os.Getwd(); err == nil {
-		cmd.Dir = wd
-	}
+	// cmd.Dir stays empty, so the helper starts in the package directory,
+	// as go test starts the parent, and reads testdata/ by relative path;
+	// temporary files go to a directory removed with the test.
 	temp := r.tb.TempDir()
 	cmd.Env = append(cmd.Env, "TMPDIR="+temp, "TMP="+temp, "TEMP="+temp)
 	stdoutCopy, stderrCopy = &childOutput{stream: stdout}, &childOutput{stream: stderr}

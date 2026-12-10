@@ -142,14 +142,14 @@ func New(tb testing.TB, opts ...Option) *Recorder {
 	tb.Helper()
 	r := &Recorder{policy: newPolicy(defaultTimeout, opts), scannerFailed: false, responses: nil, mu: sync.Mutex{}, retained: 0, expectations: nil, checked: false, problems: 0, httpReused: nil, reported: false, running: 0, metadataKinds: map[string]map[embargo.Kind]bool{}, metadataLeaks: map[string]bool{}, tb: tb, sinks: make(map[string]*stream)}
 	if r.policy.invalid {
-		r.problems |= problemInvalidOptions
+		r.fail(problemInvalidOptions)
 		tb.Error("embargotest: invalid options")
 	}
 	tb.Cleanup(func() {
 		r.mu.Lock()
 		for _, response := range r.responses {
 			if response.trailersChanged() {
-				r.problems |= problemTrailers
+				r.fail(problemTrailers)
 			}
 		}
 		checked, running, late := r.checked, r.running != 0, r.problems != 0 && !r.reported
@@ -183,17 +183,17 @@ func (r *Recorder) Writer(name string) io.Writer {
 func (r *Recorder) writer(name string) *stream {
 	switch {
 	case r.checked:
-		r.problems |= problemLate
+		r.fail(problemLate)
 		return &stream{recorder: r}
 	case name == "" || len(name) > maxNameBytes:
-		r.problems |= problemInvalidName
+		r.fail(problemInvalidName)
 		return &stream{recorder: r}
 	}
 	if s, ok := r.sinks[name]; ok {
 		return s
 	}
 	if len(r.sinks) >= maxSinks {
-		r.problems |= problemSinkLimit
+		r.fail(problemSinkLimit)
 		return &stream{recorder: r}
 	}
 	s := &stream{recorder: r}
@@ -207,7 +207,7 @@ func (s *stream) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.checked {
-		r.problems |= problemLate
+		r.fail(problemLate)
 		return len(p), nil
 	}
 	return r.capture(s, p), nil
@@ -219,7 +219,7 @@ func (r *Recorder) capture(s *stream, p []byte) int {
 	keep := len(p)
 	if int64(keep) > remaining {
 		keep = int(remaining)
-		r.problems |= problemTruncated
+		r.fail(problemTruncated)
 	}
 	s.data = append(s.data, p[:keep]...)
 	r.retained += int64(keep)
@@ -235,11 +235,11 @@ func (r *Recorder) Expect(name string, validate func([]byte) bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.checked {
-		r.problems |= problemLate
+		r.fail(problemLate)
 		return
 	}
 	if validate == nil || name == "" || len(name) > maxNameBytes {
-		r.problems |= problemInvalidName
+		r.fail(problemInvalidName)
 		return
 	}
 	r.expectations = append(r.expectations, expectation{name: name, validate: validate})
@@ -259,7 +259,7 @@ func (r *Recorder) Check() bool {
 	r.mu.Lock()
 	for _, response := range r.responses {
 		if response.trailersChanged() {
-			r.problems |= problemTrailers
+			r.fail(problemTrailers)
 		}
 		response.finalize()
 	}
@@ -344,7 +344,7 @@ func sortedNames(names []string) string {
 func (r *Recorder) finishCheck(reasons []string) (valid bool, failures []string) {
 	r.mu.Lock()
 	if len(reasons) > 0 {
-		r.problems |= problemReported
+		r.fail(problemReported)
 	}
 	valid = r.problems == 0
 	if !valid && len(reasons) == 0 {
@@ -384,6 +384,9 @@ const (
 	// cleanup does not report the same failure as a late change.
 	problemReported
 )
+
+// fail records a problem while the caller holds mu.
+func (r *Recorder) fail(p problem) { r.problems |= p }
 
 // problemReasons renders the recorded problems while the caller holds mu.
 func (r *Recorder) problemReasons() []string {

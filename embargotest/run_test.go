@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -403,8 +404,9 @@ func TestChildEnvironmentProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, statErr := os.Stat(filepath.Join("testdata", "guard-failure.golden"))
+	coverFlag := flag.Lookup("test.gocoverdir")
 	//nolint:forbidigo // The isolated child deliberately emits the observed environment.
-	if _, err := fmt.Printf("guard=%s testdata=%t gorace=%s gocoverdir=%t tmp=%t\n", os.Getenv("EMBARGO_PACKAGE_GUARD"), statErr == nil, os.Getenv("GORACE"), os.Getenv("GOCOVERDIR") != "", os.TempDir() != wd); err != nil {
+	if _, err := fmt.Printf("guard=%s testdata=%t gorace=%s gocoverdir=%t coverflag=%t tmp=%t\n", os.Getenv("EMBARGO_PACKAGE_GUARD"), statErr == nil, os.Getenv("GORACE"), os.Getenv("GOCOVERDIR") != "", coverFlag != nil && coverFlag.Value.String() != "", os.TempDir() != wd); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -413,9 +415,12 @@ func TestRunChildEnvironment(t *testing.T) {
 	coverDir := t.TempDir()
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	t.Setenv("GOCOVERDIR", coverDir)
+	// go test -cover gives the parent -test.gocoverdir, which a child built
+	// with coverage needs too; a build without coverage rejects the flag.
+	coverFlag := testing.CoverMode() != ""
 	r := New(t)
 	r.Expect("stdout", func(data []byte) bool {
-		return bytes.Contains(data, []byte("guard=child testdata=true gorace=atexit_sleep_ms=0 gocoverdir=true tmp=true\n"))
+		return bytes.Contains(data, fmt.Appendf(nil, "guard=child testdata=true gorace=atexit_sleep_ms=0 gocoverdir=true coverflag=%t tmp=true\n", coverFlag))
 	})
 	if err := r.Run(t.Context(), "TestChildEnvironmentProtocol", 0); err != nil {
 		t.Fatal(err)

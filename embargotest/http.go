@@ -30,21 +30,25 @@ type response struct {
 func (r *Recorder) HTTP(name string) http.ResponseWriter {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	reused := false
 	for _, suffix := range []string{"/body", "/headers", "/trailers", "/status"} {
-		if _, exists := r.sinks[name+suffix]; exists {
-			r.problems |= problemHTTPReused
-			r.httpReused = append(r.httpReused, name)
-			break
-		}
+		_, exists := r.sinks[name+suffix]
+		reused = reused || exists
+	}
+	if reused {
+		r.fail(problemHTTPReused)
+		r.httpReused = append(r.httpReused, name)
 	}
 	if len(r.responses) >= maxSinks/httpSinks {
 		// A detached writer keeps the handler running without using sinks.
-		r.problems |= problemHTTPLimit
+		r.fail(problemHTTPLimit)
 		return &response{interim: &stream{recorder: r}, recorder: r, header: make(http.Header), body: &stream{recorder: r}, headers: &stream{recorder: r}, trailers: &stream{recorder: r}, status: &stream{recorder: r}}
 	}
 	w := &response{name: name, interim: &stream{recorder: r}, recorder: r, header: make(http.Header), body: r.writer(name + "/body"), headers: r.writer(name + "/headers"), trailers: r.writer(name + "/trailers"), status: r.writer(name + "/status")}
-	if name == "" || len(name) > maxNameBytes-len("/trailers") {
-		r.problems |= problemInvalidName
+	// writer rejects a name whose sink names exceed maxNameBytes; an empty
+	// name would still give valid sink names, so it is rejected here.
+	if name == "" {
+		r.fail(problemInvalidName)
 		return w
 	}
 	r.responses = append(r.responses, w)
@@ -59,7 +63,7 @@ func (w *response) WriteHeader(code int) {
 	w.recorder.mu.Lock()
 	defer w.recorder.mu.Unlock()
 	if w.recorder.checked {
-		w.recorder.problems |= problemLate
+		w.recorder.fail(problemLate)
 		return
 	}
 	if code < 100 || code > 999 {
@@ -97,7 +101,7 @@ func (w *response) Write(data []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.checked {
-		r.problems |= problemLate
+		r.fail(problemLate)
 		return len(data), nil
 	}
 	if w.code == 0 {
@@ -188,7 +192,7 @@ func (w *response) snapshot(header http.Header, include func(string) bool, sink 
 		//nolint:mnd // This bound follows HTTP sniffing, JSON nesting, metadata encoding, or child-name limits.
 		budget -= int64(len(key)) + 8
 		if budget < 0 {
-			r.problems |= problemTruncated
+			r.fail(problemTruncated)
 			return snapshot
 		}
 		r.observeMetadata(sink, []byte(key))
@@ -197,7 +201,7 @@ func (w *response) snapshot(header http.Header, include func(string) bool, sink 
 			//nolint:mnd // This bound follows HTTP sniffing, JSON nesting, metadata encoding, or child-name limits.
 			budget -= int64(len(value)) + 4
 			if budget < 0 {
-				r.problems |= problemTruncated
+				r.fail(problemTruncated)
 				return snapshot
 			}
 			r.observeMetadata(sink, []byte(value))
@@ -211,7 +215,7 @@ func (w *response) recordHeaders(target *stream, header http.Header) {
 	//nolint:errchkjson // Keep marshal errors explicit under errcheck if serialized types evolve.
 	encoded, err := json.Marshal(header)
 	if err != nil {
-		w.recorder.problems |= problemHeaderEncoding
+		w.recorder.fail(problemHeaderEncoding)
 		return
 	}
 	w.recorder.capture(target, encoded)

@@ -297,6 +297,7 @@ func TestFailureLocatesFindingsByLineAndColumn(t *testing.T) {
 		{"findings on later lines", "start\nuser alice@example.com\ncard 4111111111111111 ok", "app.log (email at line 2 column 6; pan at line 3 column 6)"},
 		{"many findings of one kind", "a@example.com b@example.com\nc@example.com\nd@example.com e@example.com", "app.log (email at line 1 column 1, line 1 column 15, line 2 column 1 and 2 more)"},
 		{"canary in a line", "token " + defaultCanary + "\n", ""},
+		{"canary at the start", defaultCanary + " was logged", "line 1 column 1"},
 		{"canary percent-encoded on a later line", "start\nnext=" + percentEveryByte(defaultCanary) + "\n", "line 2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -313,8 +314,8 @@ func TestFailureLocatesFindingsByLineAndColumn(t *testing.T) {
 			switch tc.want {
 			case "":
 				want = "embargotest: the fake secret appeared in captured output: app.log at line 1 column 7"
-			case "line 2":
-				want = "embargotest: the fake secret appeared in captured output: app.log at line 2"
+			case "line 2", "line 1 column 1":
+				want = "embargotest: the fake secret appeared in captured output: app.log at " + tc.want
 			}
 			if !slices.Contains(p.messages, want) {
 				t.Errorf("messages = %q, want one of them %q", p.messages, want)
@@ -335,6 +336,7 @@ func TestAllowedValuesIgnoreCaseOnlyWhereKindsDo(t *testing.T) {
 		{"email domain in another case", "alice@example.com", "user Alice@Example.COM", true},
 		{"IPv6 address in another case", "2001:db8::abcd", "peer 2001:DB8::ABCD", true},
 		{"IBAN in lower case", "DE89370400440532013000", "iban de89370400440532013000", true},
+		{"BIC in lower case", "DEUTDEFF", "bic deutdeff", true},
 		{"credential differing only in case stays a finding", "password=Hunter2abc", "password=hunter2abc", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

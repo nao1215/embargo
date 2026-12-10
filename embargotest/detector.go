@@ -162,12 +162,9 @@ type sinkFindings struct {
 // Neither number can carry captured bytes.
 type position struct{ line, column int }
 
-// String renders "line L column C", "line L" or "" for an unknown position.
+// String renders a known position as "line L column C" or "line L".
 func (p position) String() string {
-	text := ""
-	if p.line > 0 {
-		text = "line " + strconv.Itoa(p.line)
-	}
+	text := "line " + strconv.Itoa(p.line)
 	if p.column > 0 {
 		text += " column " + strconv.Itoa(p.column)
 	}
@@ -269,14 +266,10 @@ func linePosition(data []byte, offset int, column bool) position {
 // first line that holds the canary only after decoding. The position stays
 // unknown for interim HTTP headers, whose capture is not located.
 func canaryPosition(located []byte, needles [][]byte) position {
-	at, first := position{}, -1
-	for _, needle := range needles {
-		if index := bytes.Index(located, needle); len(needle) > 0 && index >= 0 && (first < 0 || index < first) {
-			first = index
-		}
-	}
-	if first >= 0 {
-		at = linePosition(located, first, true)
+	at := position{}
+	if raw := guardRawCanaryRanges(located, needles); len(raw) > 0 {
+		first := slices.MinFunc(raw, func(a, b embargo.Finding) int { return cmp.Compare(a.Start, b.Start) })
+		at = linePosition(located, first.Start, true)
 	} else if lines := guardDecodedCanaryLines(located, needles, nil); len(lines) > 0 {
 		at = linePosition(located, lines[0].Start, false)
 	}
