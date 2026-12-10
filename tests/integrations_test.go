@@ -1403,7 +1403,9 @@ func TestPanickingMaskFuncKeepsEveryHookRecord(t *testing.T) {
 	}))
 	maskFuncHooks(t, scanner, card, func(name string, raw []byte) {
 		t.Helper()
-		if bytes.Contains(raw, []byte("4111")) || !bytes.Contains(raw, []byte("[REDACTED]")) || bytes.Contains(raw, []byte("withheld")) {
+		// Ten digits of the card: record times print at most nine
+		// fractional digits, which can contain 4111 by chance.
+		if bytes.Contains(raw, []byte(card[:10])) || !bytes.Contains(raw, []byte("[REDACTED]")) || bytes.Contains(raw, []byte("withheld")) {
 			t.Errorf("%s did not keep the record with only the card masked: %q", name, raw)
 		}
 	})
