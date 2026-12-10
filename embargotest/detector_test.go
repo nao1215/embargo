@@ -2,6 +2,7 @@ package embargotest
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -188,14 +189,14 @@ func TestDefaultRecorderExcludesOptInKinds(t *testing.T) {
 const otherAddressLine = "user bob@example.com"
 
 // unprintableSinkFailure is the failure for an email under a rejected sink name.
-const unprintableSinkFailure = "embargotest: sensitive data appeared in captured output: a sink with an unprintable name (email)"
+const unprintableSinkFailure = "embargotest: sensitive data appeared in captured output: a sink with an unprintable name (email at line 1 column 6)"
 
 func TestFailureNamesSinkAndKindWithoutData(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, sink, text, want string
 	}{
-		{"finding", "app.log", "user alice@example.com", "embargotest: sensitive data appeared in captured output: app.log (email)"},
+		{"finding", "app.log", "user alice@example.com", "embargotest: sensitive data appeared in captured output: app.log (email at line 1 column 6)"},
 		{"sink name with a finding", "alice@example.com", otherAddressLine, unprintableSinkFailure},
 		{"sink name with spaces", "my sink", otherAddressLine, unprintableSinkFailure},
 		{"long sink name", strings.Repeat("s", 65), otherAddressLine, unprintableSinkFailure},
@@ -247,7 +248,7 @@ func TestFailureReplacesAnUnprintableKind(t *testing.T) {
 	r.Expect("app.log", func([]byte) bool { return true })
 	r.Check()
 	p.finish()
-	if want := "embargotest: sensitive data appeared in captured output: app.log (custom kind)"; len(p.messages) != 1 || p.messages[0] != want {
+	if want := "embargotest: sensitive data appeared in captured output: app.log (custom kind at line 1 column 1)"; len(p.messages) != 1 || p.messages[0] != want {
 		t.Fatalf("messages = %q, want %q", p.messages, want)
 	}
 }
@@ -268,8 +269,8 @@ func TestFailureKindLengthLimitIsInclusive(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind, want string
 	}{
-		{name: "a 64-byte kind is printed", kind: longest, want: longest},
-		{name: "a 65-byte kind is replaced", kind: longest + "k", want: "custom kind"},
+		{name: "a 64-byte kind is printed", kind: longest, want: longest + " at line 1 column 1"},
+		{name: "a 65-byte kind is replaced", kind: longest + "k", want: "custom kind at line 1 column 1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -281,6 +282,37 @@ func TestFailureKindLengthLimitIsInclusive(t *testing.T) {
 			p.finish()
 			if want := "embargotest: sensitive data appeared in captured output: app.log (" + tc.want + ")"; len(p.messages) != 1 || p.messages[0] != want {
 				t.Fatalf("messages = %q, want %q", p.messages, want)
+			}
+		})
+	}
+}
+
+func TestFailureLocatesFindingsByLineAndColumn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, text, want string
+	}{
+		{"one finding on the first line", "user alice@example.com", "app.log (email at line 1 column 6)"},
+		{"findings on later lines", "start\nuser alice@example.com\ncard 4111111111111111 ok", "app.log (email at line 2 column 6; pan at line 3 column 6)"},
+		{"many findings of one kind", "a@example.com b@example.com\nc@example.com\nd@example.com e@example.com", "app.log (email at line 1 column 1, line 1 column 15, line 2 column 1 and 2 more)"},
+		{"canary in a line", "token " + defaultCanary + "\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p)
+			write(t, r, "app.log", []byte(tc.text))
+			r.Expect("app.log", func([]byte) bool { return true })
+			if r.Check() {
+				t.Fatal("finding accepted")
+			}
+			p.finish()
+			want := "embargotest: sensitive data appeared in captured output: " + tc.want
+			if tc.want == "" {
+				want = "embargotest: the fake secret appeared in captured output: app.log at line 1 column 7"
+			}
+			if !slices.Contains(p.messages, want) {
+				t.Errorf("messages = %q, want one of them %q", p.messages, want)
 			}
 		})
 	}

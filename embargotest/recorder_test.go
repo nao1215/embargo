@@ -269,7 +269,7 @@ func TestRecorderReportsFixedReasonsOnce(t *testing.T) {
 			write(t, r, "logs", append([]byte("signing failed "), r.Canary()...))
 			r.Expect("logs", func(data []byte) bool { return bytes.Contains(data, []byte("signing failed")) })
 			//nolint:goconst // Independent scenarios keep their fixture and expected error literals local.
-		}, "embargotest: the fake secret appeared in captured output: logs"},
+		}, "embargotest: the fake secret appeared in captured output: logs at line 1 column 16"},
 		"expectation": {func(r *Recorder) {
 			write(t, r, "logs", []byte("ok"))
 			r.Expect("logs", func([]byte) bool { return false })

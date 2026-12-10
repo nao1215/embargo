@@ -1,8 +1,11 @@
 package embargotest
 
 import (
+	"bytes"
+	"cmp"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nao1215/embargo"
@@ -78,58 +81,89 @@ func (p *policy) scanFindings(data []byte) (findings []embargo.Finding, failed b
 	return findings, false
 }
 
-// observeMetadata checks transient HTTP data while the recorder lock is held.
-func (r *Recorder) observeMetadata(data []byte) {
+// observeMetadata checks one HTTP header key or value while the recorder lock
+// is held and attributes what it finds to sink: name/headers or name/trailers
+// for recorded fields, so one value is reported once, and "observed HTTP
+// headers" for interim responses that no sink keeps.
+func (r *Recorder) observeMetadata(sink string, data []byte) {
 	if containsCanary(data, r.policy.needles) {
-		r.leaked = true
+		r.metadataLeaks[sink] = true
 	}
 	findings, failed := r.policy.scanFindings(data)
 	for _, f := range findings {
-		r.metadataKinds[f.Kind] = true
+		if r.metadataKinds[sink] == nil {
+			r.metadataKinds[sink] = map[embargo.Kind]bool{}
+		}
+		r.metadataKinds[sink][f.Kind] = true
 	}
-	r.detected = r.detected || len(findings) > 0
 	r.scannerFailed = r.scannerFailed || failed
 }
 
-// contentReasons names the sinks where the canary or a finding appeared and
-// the finding kinds, never the captured bytes. Transient HTTP header values
-// and interim responses are reported as "observed HTTP headers".
-func (r *Recorder) contentReasons(captures map[string][]byte, interim [][]byte, leaked, detected, scannerFailed bool) []string {
-	found := sinkFindings{leaked: nil, kinds: map[string]map[embargo.Kind]bool{}, failed: scannerFailed}
-	if detected {
-		found.kinds[httpHeadersSink] = maps.Clone(r.metadataKinds)
+// contentReasons names the sinks where the canary or a finding appeared, the
+// finding kinds and where they start, never the captured bytes. Transient HTTP
+// header values and interim responses are reported as "observed HTTP headers"
+// without positions.
+func (r *Recorder) contentReasons(captures map[string][]byte, interim [][]byte, metadataLeaks map[string]bool, metadataKinds map[string]map[embargo.Kind]bool, scannerFailed bool) []string {
+	found := sinkFindings{leaked: map[string]string{}, kinds: map[string]map[embargo.Kind][]string{}, failed: scannerFailed}
+	for sink, kinds := range metadataKinds {
+		name := r.metadataSinkName(sink)
+		if found.kinds[name] == nil {
+			found.kinds[name] = map[embargo.Kind][]string{}
+		}
+		for kind := range kinds {
+			found.kinds[name][kind] = append(found.kinds[name][kind], "")
+		}
 	}
-	if leaked {
-		found.leaked = append(found.leaked, httpHeadersSink)
+	for sink := range metadataLeaks {
+		found.leaked[r.metadataSinkName(sink)] = ""
 	}
 	for _, capture := range interim {
-		r.observeSink(&found, httpHeadersSink, capture)
+		r.observeSink(&found, httpHeadersSink, nil, capture)
 	}
 	for _, name := range slices.Sorted(maps.Keys(captures)) {
-		r.observeSink(&found, r.policy.printableSinkName(name), captures[name])
+		r.observeSink(&found, r.policy.printableSinkName(name), captures[name], captures[name])
 	}
 	return found.reasons(r)
 }
 
-// sinkFindings collects, per printable sink name, the canary and finding kinds.
+// metadataSinkName applies the printable sink rule to an HTTP sink name.
+func (r *Recorder) metadataSinkName(sink string) string {
+	if sink == httpHeadersSink {
+		return sink
+	}
+	return r.policy.printableSinkName(sink)
+}
+
+// sinkFindings collects, per printable sink name, where the canary appeared and
+// the positions of each finding kind. A position is empty when unknown.
 type sinkFindings struct {
-	kinds  map[string]map[embargo.Kind]bool
-	leaked []string
+	kinds  map[string]map[embargo.Kind][]string
+	leaked map[string]string
 	failed bool
 }
 
-// observeSink scans one capture into found.
-func (r *Recorder) observeSink(found *sinkFindings, name string, capture []byte) {
+// maxPositions bounds the positions listed for one kind in one sink.
+const maxPositions = 3
+
+// observeSink scans one capture into found. located is the capture whose
+// positions are reported, or nil when positions would not help the reader.
+func (r *Recorder) observeSink(found *sinkFindings, name string, located, capture []byte) {
 	if containsCanary(capture, r.policy.needles) {
-		found.leaked = append(found.leaked, name)
+		if _, seen := found.leaked[name]; !seen || found.leaked[name] == "" {
+			found.leaked[name] = canaryPosition(located, r.policy.needles)
+		}
 	}
 	findings, failed := r.policy.scanFindings(capture)
 	found.failed = found.failed || failed
 	for _, f := range findings {
 		if found.kinds[name] == nil {
-			found.kinds[name] = map[embargo.Kind]bool{}
+			found.kinds[name] = map[embargo.Kind][]string{}
 		}
-		found.kinds[name][f.Kind] = true
+		position := ""
+		if located != nil {
+			position = linePosition(located, f.Start, true)
+		}
+		found.kinds[name][f.Kind] = append(found.kinds[name][f.Kind], position)
 	}
 }
 
@@ -137,18 +171,20 @@ func (r *Recorder) observeSink(found *sinkFindings, name string, capture []byte)
 func (found *sinkFindings) reasons(r *Recorder) []string {
 	var reasons []string
 	if len(found.leaked) > 0 {
-		slices.Sort(found.leaked)
-		reasons = append(reasons, "the fake secret appeared in captured output: "+strings.Join(slices.Compact(found.leaked), ", "))
+		parts := make([]string, 0, len(found.leaked))
+		for _, name := range slices.Sorted(maps.Keys(found.leaked)) {
+			part := name
+			if found.leaked[name] != "" {
+				part += " at " + found.leaked[name]
+			}
+			parts = append(parts, part)
+		}
+		reasons = append(reasons, "the fake secret appeared in captured output: "+strings.Join(parts, ", "))
 	}
 	if len(found.kinds) > 0 {
 		parts := make([]string, 0, len(found.kinds))
 		for _, name := range slices.Sorted(maps.Keys(found.kinds)) {
-			kinds := make([]string, 0, len(found.kinds[name]))
-			for kind := range found.kinds[name] {
-				kinds = append(kinds, r.policy.printableKind(kind))
-			}
-			slices.Sort(kinds)
-			parts = append(parts, name+" ("+strings.Join(slices.Compact(kinds), ", ")+")")
+			parts = append(parts, name+" ("+kindPositions(r, found.kinds[name])+")")
 		}
 		reasons = append(reasons, "sensitive data appeared in captured output: "+strings.Join(parts, "; "))
 	}
@@ -156,6 +192,90 @@ func (found *sinkFindings) reasons(r *Recorder) []string {
 		reasons = append(reasons, "scanner failed")
 	}
 	return reasons
+}
+
+// kindPositions renders each printable kind with up to maxPositions known
+// positions. Kinds that print the same, such as two custom kinds, merge.
+func kindPositions(r *Recorder, kinds map[embargo.Kind][]string) string {
+	byName := map[string][]string{}
+	for kind, positions := range kinds {
+		name := r.policy.printableKind(kind)
+		byName[name] = append(byName[name], positions...)
+	}
+	parts := make([]string, 0, len(byName))
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		known := slices.DeleteFunc(slices.Clone(byName[name]), func(p string) bool { return p == "" })
+		slices.SortStableFunc(known, comparePositions)
+		known = slices.Compact(known)
+		part := name
+		if len(known) > 0 {
+			shown := known[:min(len(known), maxPositions)]
+			part += " at " + strings.Join(shown, ", ")
+			if extra := len(known) - len(shown); extra > 0 {
+				part += " and " + strconv.Itoa(extra) + " more"
+			}
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// comparePositions orders "line L column C" texts by line, then column.
+func comparePositions(a, b string) int {
+	return cmp.Or(cmp.Compare(positionNumber(a, 1), positionNumber(b, 1)), cmp.Compare(positionNumber(a, 3), positionNumber(b, 3)))
+}
+
+// positionNumber returns the number at word index of a position text.
+func positionNumber(position string, index int) int {
+	words := strings.Fields(position)
+	if index >= len(words) {
+		return 0
+	}
+	n, err := strconv.Atoi(words[index])
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// linePosition renders a 1-based line and, when column is set, a 1-based byte
+// column for offset in data. Neither number can carry captured bytes.
+func linePosition(data []byte, offset int, column bool) string {
+	line := bytes.Count(data[:offset], []byte{'\n'}) + 1
+	text := "line " + strconv.Itoa(line)
+	if column {
+		text += " column " + strconv.Itoa(offset-bytes.LastIndexByte(data[:offset], '\n'))
+	}
+	return text
+}
+
+// canaryPosition locates the earliest raw canary representation, or the first
+// line holding one only after decoding, or returns "" when the canary spans
+// lines or located is nil.
+func canaryPosition(located []byte, needles [][]byte) string {
+	if located == nil {
+		return ""
+	}
+	first := -1
+	for _, needle := range needles {
+		if index := bytes.Index(located, needle); len(needle) > 0 && index >= 0 && (first < 0 || index < first) {
+			first = index
+		}
+	}
+	if first >= 0 {
+		return linePosition(located, first, true)
+	}
+	for start := 0; start < len(located); {
+		end := len(located)
+		if index := bytes.IndexByte(located[start:], '\n'); index >= 0 {
+			end = start + index
+		}
+		if containsCanary(located[start:end], needles) {
+			return linePosition(located, start, false)
+		}
+		start = end + 1
+	}
+	return ""
 }
 
 // httpHeadersSink names transient header values and interim responses.

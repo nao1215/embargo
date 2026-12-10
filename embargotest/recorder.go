@@ -2,6 +2,7 @@ package embargotest
 
 import (
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,7 +28,10 @@ const (
 type Recorder struct {
 	policy        *policy
 	tb            testing.TB
-	metadataKinds map[embargo.Kind]bool
+	// metadataKinds and metadataLeaks hold what HTTP header checks found,
+	// keyed by the sink they are reported under.
+	metadataKinds map[string]map[embargo.Kind]bool
+	metadataLeaks map[string]bool
 	sinks         map[string]*stream
 	expectations  []expectation
 	responses     []*response
@@ -38,10 +42,8 @@ type Recorder struct {
 	mu            sync.Mutex
 	problems      problem
 	scannerFailed bool
-	detected      bool
 	checked       bool
 	reported      bool
-	leaked        bool
 }
 
 type stream struct {
@@ -135,7 +137,7 @@ func (o timeoutOption) apply(p *policy) bool {
 // do nothing. The default scanner omits unlabelled entropy tokens; use WithScanner to choose kinds. Invalid options fail the test and leave Check unable to succeed.
 func New(tb testing.TB, opts ...Option) *Recorder {
 	tb.Helper()
-	r := &Recorder{policy: newPolicy(defaultTimeout, opts), detected: false, scannerFailed: false, responses: nil, mu: sync.Mutex{}, retained: 0, expectations: nil, checked: false, problems: 0, httpReused: nil, reported: false, leaked: false, running: 0, metadataKinds: map[embargo.Kind]bool{}, tb: tb, sinks: make(map[string]*stream)}
+	r := &Recorder{policy: newPolicy(defaultTimeout, opts), scannerFailed: false, responses: nil, mu: sync.Mutex{}, retained: 0, expectations: nil, checked: false, problems: 0, httpReused: nil, reported: false, running: 0, metadataKinds: map[string]map[embargo.Kind]bool{}, metadataLeaks: map[string]bool{}, tb: tb, sinks: make(map[string]*stream)}
 	if r.policy.invalid {
 		r.problems |= problemInvalidOptions
 		tb.Error("embargotest: invalid options")
@@ -274,10 +276,14 @@ func (r *Recorder) Check() bool {
 		reasons = append(reasons, "no output was captured")
 	}
 	expectations := append([]expectation(nil), r.expectations...)
-	leaked := r.leaked
-	detected, scannerFailed := r.detected, r.scannerFailed
+	// Copy the nested sets too: cleanup can still observe trailers.
+	metadataKinds := make(map[string]map[embargo.Kind]bool, len(r.metadataKinds))
+	for sink, kinds := range r.metadataKinds {
+		metadataKinds[sink] = maps.Clone(kinds)
+	}
+	metadataLeaks, scannerFailed := maps.Clone(r.metadataLeaks), r.scannerFailed
 	r.mu.Unlock()
-	reasons = append(reasons, r.contentReasons(captures, interim, leaked, detected, scannerFailed)...)
+	reasons = append(reasons, r.contentReasons(captures, interim, metadataLeaks, metadataKinds, scannerFailed)...)
 	reasons = append(reasons, r.expectationReasons(captures, expectations)...)
 
 	valid, reasons := r.finishCheck(reasons)

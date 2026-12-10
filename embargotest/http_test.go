@@ -233,7 +233,7 @@ func TestHTTPMetadataBudget(t *testing.T) {
 		}
 		budget := r.policy.maxBytes - r.retained
 		r.mu.Lock()
-		snapshot := w.snapshot(headers, func(string) bool { return true })
+		snapshot := w.snapshot(headers, func(string) bool { return true }, httpHeadersSink)
 		r.mu.Unlock()
 		// Every retained key, value and value element needs space in the capture.
 		// Check a coarse resource bound, independently of JSON overhead estimates.
@@ -268,7 +268,7 @@ func TestHTTPMetadataExactRemainingBudget(t *testing.T) {
 			r := &Recorder{policy: guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds()))})}
 			r.policy.maxBytes, r.retained = 64, 64-remaining
 			w := &response{recorder: r}
-			got := w.snapshot(header, func(string) bool { return true })
+			got := w.snapshot(header, func(string) bool { return true }, httpHeadersSink)
 			if (r.problems != 0) != (remaining < cost) {
 				t.Fatalf("remaining %d, cost %d: failed=%v", remaining, cost, r.problems != 0)
 			}
@@ -314,7 +314,7 @@ func TestHTTPFinalHeaderLeakNamesTheSecret(t *testing.T) {
 		t.Fatal("header canary accepted")
 	}
 	p.finish()
-	if len(p.messages) != 2 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers, observed HTTP headers" || p.messages[1] != "embargotest: sensitive data appeared in captured output: http/headers (credential)" {
+	if len(p.messages) != 2 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers at line 1 column 14" || p.messages[1] != "embargotest: sensitive data appeared in captured output: http/headers (credential at line 1 column 13)" {
 		t.Fatalf("messages = %q", p.messages)
 	}
 }
@@ -375,7 +375,7 @@ func TestHTTPRedirectWithEscapedCanaryIsALeak(t *testing.T) {
 		t.Fatal("query-escaped canary in Location accepted")
 	}
 	p.finish()
-	if len(p.messages) == 0 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers, observed HTTP headers" {
+	if len(p.messages) == 0 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers at line 1" {
 		t.Fatalf("messages = %q", p.messages)
 	}
 }
