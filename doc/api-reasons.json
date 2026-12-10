@@ -493,6 +493,13 @@
   },
   {
     "symbols": [
+      "embargotest.WithAllowedValueFunc"
+    ],
+    "need": "A test of a service that logs keyed-hash pseudonyms of session IDs or user IDs allows those values, which change every run, while real credentials and other findings of the same kind still fail.",
+    "without": "WithAllowedValues matches only exact values listed before the run, so the test would have to allow the whole credential kind with WithAllowedKinds and would then miss a real session token leaking into the same logs."
+  },
+  {
+    "symbols": [
       "embargotest.WithCanaryFragments"
     ],
     "need": "A test of code that truncates or splits values across lines also fails when a long piece of the canary appears.",

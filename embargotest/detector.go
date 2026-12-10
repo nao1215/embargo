@@ -15,6 +15,7 @@ type (
 	scannerOption struct{ scanner *embargo.Scanner }
 	kindsOption   []embargo.Kind
 	valuesOption  []string
+	valueFunc     func(kind embargo.Kind, value string) bool
 )
 
 // WithScanner replaces the default 19 built-ins at minimum confidence 0.
@@ -69,6 +70,26 @@ func caseInsensitiveKind(kind embargo.Kind) bool {
 	return kind == embargo.KindETH || kind == embargo.KindEmail || kind == embargo.KindIPAddr || kind == embargo.KindIBAN || kind == embargo.KindSWIFTBIC
 }
 
+// WithAllowedValueFunc allows findings for which allow returns true, given
+// the finding's kind and its original captured bytes. Use it for values an
+// application derives at run time, such as keyed-hash pseudonyms that change
+// every run, which WithAllowedValues cannot list. Predicates accumulate with
+// the other allowances, never exempt the canary and are called while Check
+// scans, so they must be safe for concurrent use and return. A panic fails
+// Check as "scanner failed" without printing the panic value. Nil fails the
+// test.
+func WithAllowedValueFunc(allow func(kind embargo.Kind, value string) bool) Option {
+	return valueFunc(allow)
+}
+
+func (o valueFunc) apply(p *policy) bool {
+	if o == nil {
+		return false
+	}
+	p.allowedFuncs = append(p.allowedFuncs, o)
+	return true
+}
+
 // asciiLower lowers only A to Z. Unicode case mapping would also fold
 // non-ASCII letters, such as the Kelvin sign into k, and so allow a different
 // address than the one listed.
@@ -84,7 +105,10 @@ func asciiLower(s string) string {
 
 // allowed reports whether a finding's value is allowed by kind or value.
 func (p *policy) allowed(kind embargo.Kind, value string) bool {
-	return p.allowedKinds[kind] || p.allowedValues[value] || caseInsensitiveKind(kind) && p.allowedFolded[asciiLower(value)]
+	if p.allowedKinds[kind] || p.allowedValues[value] || caseInsensitiveKind(kind) && p.allowedFolded[asciiLower(value)] {
+		return true
+	}
+	return slices.ContainsFunc(p.allowedFuncs, func(allow valueFunc) bool { return allow(kind, value) })
 }
 
 func (p *policy) scan(data []byte) (found, failed bool) {

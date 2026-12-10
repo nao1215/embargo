@@ -380,3 +380,57 @@ func TestFailurePositionsStayFastForManyFindings(t *testing.T) {
 		t.Errorf("messages = %q, want %q", p.messages, want)
 	}
 }
+
+// pseudonym accepts the keyed-hash pseudonyms an application writes for a
+// session ID, h: and eight hex digits, which change every run.
+func pseudonym(_ embargo.Kind, value string) bool {
+	return len(value) == len("h:00000000") && strings.HasPrefix(value, "h:") && strings.Trim(value[2:], "0123456789abcdef") == ""
+}
+
+func TestAllowedValueFunc(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, output string
+		opts         []Option
+		pass         bool
+	}{
+		{"a pseudonym under a credential key", "session_id=h:3fa9c2d1", []Option{WithAllowedValueFunc(pseudonym)}, true},
+		{"a real session value", "session_id=q7Zp2LmX9vR4tY8w", []Option{WithAllowedValueFunc(pseudonym)}, false},
+		{"without the option", "session_id=h:3fa9c2d1", nil, false},
+		{"a predicate never allows the canary", "session_id=" + defaultCanary, []Option{WithAllowedValueFunc(func(embargo.Kind, string) bool { return true })}, false},
+		{"predicates accumulate", "session_id=h:3fa9c2d1 email=alice@example.com", []Option{WithAllowedValueFunc(pseudonym), WithAllowedValueFunc(func(kind embargo.Kind, _ string) bool { return kind == embargo.KindEmail })}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p, tc.opts...)
+			write(t, r, "app.log", []byte(tc.output))
+			r.Expect("app.log", func([]byte) bool { return true })
+			if got := r.Check(); got != tc.pass {
+				t.Errorf("Check() = %v, want %v; messages %q", got, tc.pass, p.messages)
+			}
+			p.finish()
+		})
+	}
+}
+
+func TestAllowedValueFuncRejectsNilAndContainsPanics(t *testing.T) {
+	t.Parallel()
+	p := &probeTB{TB: t}
+	New(p, WithAllowedValueFunc(nil)).Check()
+	p.finish()
+	if len(p.messages) == 0 || p.messages[0] != "embargotest: invalid options: WithAllowedValueFunc" {
+		t.Errorf("nil predicate messages = %q", p.messages)
+	}
+	p = &probeTB{TB: t}
+	r := New(p, WithAllowedValueFunc(func(embargo.Kind, string) bool { panic("private-panic-text") }))
+	write(t, r, "app.log", []byte("user alice@example.com"))
+	r.Expect("app.log", func([]byte) bool { return true })
+	if r.Check() {
+		t.Error("a panicking predicate passed")
+	}
+	p.finish()
+	if !slices.Contains(p.messages, "embargotest: scanner failed") || strings.Contains(strings.Join(p.messages, "\n"), "private-panic-text") {
+		t.Errorf("panicking predicate messages = %q", p.messages)
+	}
+}
