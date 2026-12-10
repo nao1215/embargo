@@ -195,3 +195,14 @@ func TestGuardReplayWithholdsTheUnfinishedLineOfACutStream(t *testing.T) {
 		t.Fatalf("code %d, stdout %q", code, stdout.String())
 	}
 }
+
+func TestGuardReplayHidesPassingLogsOnStdoutOnly(t *testing.T) {
+	t.Parallel()
+	line := "    a_test.go:1: note\n"
+	capture := &guardCapture{data: [2][]byte{[]byte(line), []byte(line)}}
+	capture.logs.hidden = []guardRange{{0, len(line)}}
+	var stdout, stderr bytes.Buffer
+	if code := guardReplay(capture, guardPolicy(nil), [2]io.Writer{&stdout, &stderr}, false); code != 0 || stdout.Len() != 0 || stderr.String() != line {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+}
