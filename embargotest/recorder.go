@@ -65,24 +65,53 @@ type policy struct {
 	allowedFolded map[string]bool
 	scanner       *embargo.Scanner
 	needles       [][]byte
-	canary        []byte
-	maxBytes      int64
-	timeout       time.Duration
-	minFragment   int
-	// invalid records an option that was rejected or contradicts another.
-	invalid bool
+	// invalidNames names the options that were rejected or contradict
+	// another; invalid is set whenever it is nonempty.
+	invalidNames []string
+	canary       []byte
+	maxBytes     int64
+	timeout      time.Duration
+	minFragment  int
+	invalid      bool
 }
 
 // newPolicy applies opts over the defaults; nil options do nothing.
 func newPolicy(timeout time.Duration, opts []Option) *policy {
-	p := &policy{scanner: embargo.NewScanner(), canary: []byte(defaultCanary), maxBytes: defaultMaxBytes, timeout: timeout, allowedKinds: map[embargo.Kind]bool{}, allowedValues: map[string]bool{}, allowedFolded: map[string]bool{}, needles: nil, minFragment: 0, invalid: false}
+	p := &policy{scanner: embargo.NewScanner(), canary: []byte(defaultCanary), maxBytes: defaultMaxBytes, timeout: timeout, allowedKinds: map[embargo.Kind]bool{}, allowedValues: map[string]bool{}, allowedFolded: map[string]bool{}, needles: nil, minFragment: 0, invalidNames: nil, invalid: false}
 	for _, o := range opts {
 		if o != nil && !o.apply(p) {
-			p.invalid = true
+			p.reject(optionName(o))
 		}
 	}
 	p.configureNeedles()
 	return p
+}
+
+// reject records an invalid option by name.
+func (p *policy) reject(name string) {
+	p.invalid = true
+	p.invalidNames = append(p.invalidNames, name)
+}
+
+// optionName names the constructor of a rejected option for the failure
+// message; the option's argument is never printed.
+func optionName(o Option) string {
+	switch o.(type) {
+	case canaryOption:
+		return "WithCanary"
+	case maxBytesOption:
+		return "WithMaxBytes"
+	case timeoutOption:
+		return "WithTimeout"
+	case scannerOption:
+		return "WithScanner"
+	case kindsOption:
+		return "WithAllowedKinds"
+	case valuesOption:
+		return "WithAllowedValues"
+	default:
+		return "WithCanaryFragments"
+	}
 }
 
 // Option configures the checks of New and Guard without exposing mutable configuration.
@@ -143,7 +172,7 @@ func New(tb testing.TB, opts ...Option) *Recorder {
 	r := &Recorder{policy: newPolicy(defaultTimeout, opts), scannerFailed: false, responses: nil, mu: sync.Mutex{}, retained: 0, expectations: nil, checked: false, problems: 0, httpReused: nil, reported: false, running: 0, metadataKinds: map[string]map[embargo.Kind]bool{}, metadataLeaks: map[string]bool{}, tb: tb, sinks: make(map[string]*stream)}
 	if r.policy.invalid {
 		r.fail(problemInvalidOptions)
-		tb.Error("embargotest: invalid options")
+		tb.Error("embargotest: invalid options: " + sortedNames(slices.Clone(r.policy.invalidNames)))
 	}
 	tb.Cleanup(func() {
 		r.mu.Lock()

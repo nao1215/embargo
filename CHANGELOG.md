@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - embargotest failure messages give the line and byte column of up to three findings per kind and of the canary, such as `app.log (email at line 3 column 6)`. Only the sink and kind were named, so a false positive could not be found without dumping the captured output.
 - embargotest Check names the cause of an incomplete observation: the failed expectation's sink, an expectation whose sink nobody wrote (usually a typo), the WithMaxBytes limit, the sink limit, a reused HTTP name or a failed Run. One sentence covered all of them before. Run errors likewise tell a helper that did not run from a wrong exit code, where both were "child execution mismatch".
+- An invalid option names its constructor, such as `embargotest: invalid options: WithCanaryFragments longer than the canary`, instead of failing with `invalid options` alone.
 - A Recorder holds 64 sinks instead of 16, so one Recorder records 16 HTTP responses instead of four, as table-driven handler tests need.
 - `WithAllowedValues` compares ETH addresses, emails, IP addresses, IBANs and BICs without regard to ASCII case, so an EIP-55 checksum address and its lower-case form no longer have to be listed separately. Other kinds still compare exactly.
 

@@ -497,3 +497,32 @@ func TestRecorderCheckNamesTheCause(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidOptionsAreNamed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		want string
+		opts []Option
+	}{
+		{"short canary", "embargotest: invalid options: WithCanary", []Option{WithCanary(make([]byte, 15))}},
+		{"zero byte limit", "embargotest: invalid options: WithMaxBytes", []Option{WithMaxBytes(0)}},
+		{"zero timeout", "embargotest: invalid options: WithTimeout", []Option{WithTimeout(0)}},
+		{"nil scanner", "embargotest: invalid options: WithScanner", []Option{WithScanner(nil)}},
+		{"empty kind", "embargotest: invalid options: WithAllowedKinds", []Option{WithAllowedKinds("")}},
+		{"empty value", "embargotest: invalid options: WithAllowedValues", []Option{WithAllowedValues("")}},
+		{"fragments past the canary", "embargotest: invalid options: WithCanaryFragments longer than the canary", []Option{WithCanary(bytes.Repeat([]byte("c"), 16)), WithCanaryFragments(20)}},
+		{"two invalid options", "embargotest: invalid options: WithMaxBytes, WithTimeout", []Option{WithTimeout(0), WithMaxBytes(0)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p, tc.opts...)
+			r.Check()
+			p.finish()
+			if len(p.messages) == 0 || p.messages[0] != tc.want {
+				t.Errorf("first message = %q, want %q", p.messages, tc.want)
+			}
+		})
+	}
+}
