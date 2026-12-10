@@ -3,6 +3,7 @@ package detect
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -321,5 +322,15 @@ func TestCredentialScanViewKeepsNormalizedValuesBesideRawValues(t *testing.T) {
 				t.Errorf("ScanView(%q) spans = %v, want %v", tc.raw, spans, tc.want)
 			}
 		})
+	}
+}
+
+func TestUnmaskedCredentialsKeepsDistinctSpans(t *testing.T) {
+	t.Parallel()
+	data := []byte("password=abcdefgh")
+	got := unmaskedCredentials(data, []Finding{credentialFinding(9, 17), credentialFinding(9, 13), credentialFinding(13, 17), credentialFinding(9, 17)})
+	want := []Finding{credentialFinding(9, 13), credentialFinding(9, 17), credentialFinding(13, 17)}
+	if !slices.Equal(got, want) {
+		t.Errorf("unmaskedCredentials = %+v, want %+v", got, want)
 	}
 }

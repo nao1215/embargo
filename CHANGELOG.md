@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Detection changes
+
+- KindCredential no longer reports a value that another masker already replaced. Only the exact `[REDACTED]` was treated as masked, so `password=********`, Rails `[FILTERED]`, `<redacted>`, the `xxxxx` that Go's `url.URL.Redacted` writes, a percent-encoded `%5BREDACTED%5D`, and a Go struct, Go map or JSON object holding only `[REDACTED]` fields were reported as secrets. embargotest failed Check on output that was correctly masked, and Mask replaced the placeholder a second time. A value with any other byte, such as `**hunter2**`, `REDACTEDhunter2` or a struct with a visible field, is still reported.
+
 ## [0.21.1] - 2026-12-09
 
 ### Changed

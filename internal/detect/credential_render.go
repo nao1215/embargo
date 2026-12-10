@@ -8,24 +8,6 @@ import (
 	"github.com/nao1215/embargo/internal/ascii"
 )
 
-// Serialized collections of reserved markers are already safe. Every other
-// byte, including a marker with an attached suffix, still requires masking.
-func redactedCredentialValue(data []byte) bool {
-	marker := false
-	for at := 0; at < len(data); {
-		switch {
-		case hasASCIIPrefix(data, at, credentialMarker):
-			marker = true
-			at += len(credentialMarker)
-		case strings.ContainsRune(" \t\r\n\"'`[],", rune(data[at])):
-			at++
-		default:
-			return false
-		}
-	}
-	return marker
-}
-
 // assignmentValue owns boundaries for credential-key values in text and Go fmt output.
 func assignmentValue(data []byte, start int, key string, formatted bool) (valueStart, valueEnd int) {
 	fieldStart := start
