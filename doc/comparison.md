@@ -55,56 +55,56 @@ The invalid-Luhn row is a deliberate negative example. embargo keeps it, because
 <!-- comparison:start -->
 | Benchmark | ns/op | B/op | allocs/op |
 |---|---:|---:|---:|
-| Comparison/clean/embargo | 812.2 | 0 | 0 |
-| Comparison/clean/embargo-default | 809.2 | 0 | 0 |
-| Comparison/clean/ferret-scan | 81,356.0 | 7,209 | 83 |
-| Comparison/clean/go-masker | 1,277.0 | 8 | 1 |
-| Comparison/clean/masq | 2,774.0 | 792 | 50 |
-| Comparison/clean/pii-shield | 4,305.5 | 488 | 4 |
-| Comparison/clean/plain | 410.9 | 0 | 0 |
-| Comparison/flat/embargo | 1,205.5 | 0 | 0 |
-| Comparison/flat/embargo-default | 1,544.0 | 0 | 0 |
-| Comparison/flat/ferret-scan | 116,760.0 | 53,556 | 385 |
-| Comparison/flat/go-masker | 1,371.0 | 48 | 3 |
-| Comparison/flat/masq | 3,100.5 | 672 | 32 |
-| Comparison/flat/pii-shield | 4,579.5 | 702 | 11 |
-| Comparison/flat/plain | 397.6 | 0 | 0 |
-| Comparison/large50/embargo | 9,758.5 | 4,097 | 2 |
-| Comparison/large50/embargo-default | 10,026.0 | 4,097 | 2 |
-| Comparison/large50/ferret-scan | 974,550.0 | 71,013 | 386 |
-| Comparison/large50/go-masker | 13,704.5 | 2,096 | 4 |
-| Comparison/large50/masq | 59,233.5 | 12,707 | 561 |
-| Comparison/large50/pii-shield | 60,622.0 | 8,369 | 12 |
-| Comparison/large50/plain | 3,669.5 | 2,048 | 1 |
-| Comparison/map/embargo | 2,967.0 | 522 | 14 |
-| Comparison/map/embargo-default | 3,408.5 | 522 | 14 |
-| Comparison/map/ferret-scan | 138,449.5 | 54,137 | 391 |
-| Comparison/map/go-masker | 3,388.0 | 1,448 | 29 |
-| Comparison/map/masq | 5,431.5 | 1,744 | 63 |
-| Comparison/map/pii-shield | 6,516.0 | 1,184 | 22 |
-| Comparison/map/plain | 1,179.5 | 288 | 9 |
-| Comparison/nested/embargo | 2,329.5 | 250 | 4 |
-| Comparison/nested/embargo-default | 2,499.0 | 250 | 4 |
-| Comparison/nested/ferret-scan | 146,018.5 | 47,608 | 264 |
-| Comparison/nested/go-masker | 2,884.0 | 800 | 19 |
-| Comparison/nested/masq | 5,077.5 | 1,784 | 61 |
-| Comparison/nested/pii-shield | 7,265.0 | 960 | 18 |
-| Comparison/nested/plain | 559.2 | 0 | 0 |
-| ComparisonFormatter/clean | 539.2 | 0 | 0 |
-| ComparisonFormatter/flat | 587.1 | 32 | 2 |
-| ComparisonFormatter/large50 | 7,315.5 | 7,872 | 10 |
-| ComparisonFormatter/map | 433.7 | 0 | 0 |
-| ComparisonFormatter/nested | 432.3 | 0 | 0 |
-| ComparisonStruct/embargo | 1,412.5 | 306 | 4 |
-| ComparisonStruct/go_mask | 564.8 | 328 | 7 |
-| ComparisonText/embargo | 1,837.0 | 848 | 10 |
-| ComparisonText/godlp | 29,781.0 | 11,713 | 59 |
-| StructuredPath/json_shape | 1,421.5 | 306 | 4 |
-| StructuredPath/old_string | 598.8 | 576 | 7 |
+| Comparison/clean/embargo | 836.3 | 0 | 0 |
+| Comparison/clean/embargo-default | 837.9 | 0 | 0 |
+| Comparison/clean/ferret-scan | 84,694.5 | 7,210 | 83 |
+| Comparison/clean/go-masker | 1,307.5 | 8 | 1 |
+| Comparison/clean/masq | 2,815.0 | 792 | 50 |
+| Comparison/clean/pii-shield | 4,410.0 | 488 | 4 |
+| Comparison/clean/plain | 419.6 | 0 | 0 |
+| Comparison/flat/embargo | 1,244.0 | 0 | 0 |
+| Comparison/flat/embargo-default | 1,580.0 | 0 | 0 |
+| Comparison/flat/ferret-scan | 117,406.5 | 53,558 | 385 |
+| Comparison/flat/go-masker | 1,351.5 | 48 | 3 |
+| Comparison/flat/masq | 3,077.5 | 672 | 32 |
+| Comparison/flat/pii-shield | 4,610.5 | 702 | 11 |
+| Comparison/flat/plain | 399.8 | 0 | 0 |
+| Comparison/large50/embargo | 10,135.0 | 4,097 | 2 |
+| Comparison/large50/embargo-default | 10,689.5 | 4,097 | 2 |
+| Comparison/large50/ferret-scan | 997,163.0 | 71,606 | 386 |
+| Comparison/large50/go-masker | 13,880.0 | 2,096 | 4 |
+| Comparison/large50/masq | 61,409.0 | 12,707 | 561 |
+| Comparison/large50/pii-shield | 64,350.0 | 8,370 | 12 |
+| Comparison/large50/plain | 3,822.5 | 2,048 | 1 |
+| Comparison/map/embargo | 3,055.5 | 522 | 14 |
+| Comparison/map/embargo-default | 3,427.5 | 522 | 14 |
+| Comparison/map/ferret-scan | 141,728.0 | 54,138 | 391 |
+| Comparison/map/go-masker | 3,427.0 | 1,448 | 29 |
+| Comparison/map/masq | 5,477.5 | 1,744 | 63 |
+| Comparison/map/pii-shield | 6,775.0 | 1,184 | 22 |
+| Comparison/map/plain | 1,169.0 | 288 | 9 |
+| Comparison/nested/embargo | 2,347.5 | 250 | 4 |
+| Comparison/nested/embargo-default | 2,513.0 | 250 | 4 |
+| Comparison/nested/ferret-scan | 148,280.0 | 47,610 | 264 |
+| Comparison/nested/go-masker | 2,893.0 | 800 | 19 |
+| Comparison/nested/masq | 5,021.5 | 1,784 | 61 |
+| Comparison/nested/pii-shield | 7,452.0 | 960 | 18 |
+| Comparison/nested/plain | 568.1 | 0 | 0 |
+| ComparisonFormatter/clean | 552.5 | 0 | 0 |
+| ComparisonFormatter/flat | 612.1 | 32 | 2 |
+| ComparisonFormatter/large50 | 7,542.0 | 7,872 | 10 |
+| ComparisonFormatter/map | 445.3 | 0 | 0 |
+| ComparisonFormatter/nested | 448.1 | 0 | 0 |
+| ComparisonStruct/embargo | 1,441.5 | 306 | 4 |
+| ComparisonStruct/go_mask | 584.8 | 328 | 7 |
+| ComparisonText/embargo | 1,869.0 | 848 | 10 |
+| ComparisonText/godlp | 30,435.0 | 11,723 | 59 |
+| StructuredPath/json_shape | 1,448.5 | 306 | 4 |
+| StructuredPath/old_string | 630.2 | 576 | 7 |
 
-Measured 2026-12-10 with go version go1.26.11 linux/amd64, Linux/amd64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S; GOMAXPROCS=1, ten 200 ms samples per case. Construction is outside the timed loop; JSON encoding and masking are included. Source and dependency fingerprints, CPU affinity and command are in [comparison.json](comparison.json).
+Measured 2026-12-10 with go version go1.26.11 linux/amd64, Linux/amd64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S; GOMAXPROCS=1, ten 200 ms samples per case from ten runs that alternate the case order. Construction is outside the timed loop; JSON encoding and masking are included. Source and dependency fingerprints, CPU affinity and command are in [comparison.json](comparison.json).
 
-Each library is timed against an embargo configuration of similar detection breadth. masq and go-masker are given email and card rules and ferret-scan is narrowed to its EMAIL and CREDIT_CARD checks, so `embargo` selects KindEmail and KindPAN. pii-shield cannot turn its built-in detectors off, so `embargo-default` runs the default scanner against it. The scenario and leak tables use ferret-scan with every check. For these five configured events, from the median times, embargo is 1.14 to 1.57 times faster than go-masker, 1.83 to 6.07 times faster than masq and 47 to 100 times faster than ferret-scan; embargo-default is 1.91 to 6.05 times faster than pii-shield. The default scanner takes 1.00 to 1.28 times as long as the email-and-card configuration, and the structured JSON path takes 2.37 times as long as the old string-only path. These factors are regenerated from the same samples as the table.
+Each library is timed against an embargo configuration of similar detection breadth. masq and go-masker are given email and card rules and ferret-scan is narrowed to its EMAIL and CREDIT_CARD checks, so `embargo` selects KindEmail and KindPAN. pii-shield cannot turn its built-in detectors off, so `embargo-default` runs the default scanner against it. The scenario and leak tables use ferret-scan with every check. For these five configured events, from the median times, embargo is 1.09 to 1.56 times faster than go-masker, 1.79 to 6.06 times faster than masq and 46 to 101 times faster than ferret-scan; embargo-default is 1.98 to 6.02 times faster than pii-shield. The default scanner takes 1.00 to 1.27 times as long as the email-and-card configuration, and the structured JSON path takes 2.30 times as long as the old string-only path. These factors are regenerated from the same samples as the table.
 <!-- comparison:end -->
 
 The five head-to-head events are a flat email/card pair, a nested struct with opaque password and tagged recovery field, a map, a clean event, and 50 attributes (48 clean plus the flat pair). All four paths use the same io.Discard sink. masq uses its documented WithAllowedType for time.Time and slog.Level, matching embargo's decision to preserve that metadata; this avoids charging masq for an unnecessary reflection traversal. Masker/scanner construction and regex compilation are excluded for every path. The tests use prebuilt slog.Attr slices and LogAttrs to avoid attributing caller argument construction to any library.
