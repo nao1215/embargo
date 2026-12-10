@@ -106,7 +106,7 @@ func FuzzScanner(f *testing.F) {
 		}
 		want := make(map[findingKey]int)
 		decoded, positions := percentOracle(text)
-		joined, joinedPositions := tokenSeparatorOracle(decoded, positions)
+		joined, joinedPositions := viewOracle(text)
 		for _, d := range detectors {
 			if Kind(d.Name()) == KindCredential {
 				for _, v := range credentialViewOracle(d, data, decoded, positions) {
@@ -293,6 +293,46 @@ func percentOracle(text string) (data []byte, positions []int) {
 			}
 		}
 		data = append(data, text[i])
+		i++
+	}
+	return data, append(positions, len(text))
+}
+
+// viewOracle reads text the way the scanner prepares it for detectors: an
+// ASCII \u00XX escape is decoded, then valid %HH escapes, then token
+// separators are removed. It returns the result and a map from each of its
+// byte offsets, and the end, to the original text.
+func viewOracle(text string) (data []byte, positions []int) {
+	unescaped, escapePositions := unicodeEscapeOracle(text)
+	decoded, percentPositions := percentOracle(string(unescaped))
+	for i, p := range percentPositions {
+		percentPositions[i] = escapePositions[p]
+	}
+	return tokenSeparatorOracle(decoded, percentPositions)
+}
+
+// unicodeEscapeOracle decodes each backslash, 'u' and four hex digits that
+// name an ASCII code point (U+0000 to U+007F). An escaped backslash is kept
+// as two bytes, so the 'u' after it does not start an escape; other escapes
+// and malformed ones stay literal.
+func unicodeEscapeOracle(text string) (data []byte, positions []int) {
+	for i := 0; i < len(text); {
+		if strings.HasPrefix(text[i:], `\\`) {
+			data = append(data, text[i:i+2]...)
+			positions = append(positions, i, i+1)
+			i += 2
+			continue
+		}
+		if strings.HasPrefix(text[i:], `\u`) && len(text)-i >= 6 {
+			if v, err := strconv.ParseUint(text[i+2:i+6], 16, 16); err == nil && v < utf8.RuneSelf && !strings.ContainsAny(text[i+2:i+6], "+-_xX") {
+				data = append(data, byte(v))
+				positions = append(positions, i)
+				i += 6
+				continue
+			}
+		}
+		data = append(data, text[i])
+		positions = append(positions, i)
 		i++
 	}
 	return data, append(positions, len(text))
