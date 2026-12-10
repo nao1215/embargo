@@ -52,26 +52,27 @@ func (c *maskedContainers) pop(b byte) {
 // already safe. A placeholder is REDACTED, FILTERED (Rails filter_parameters),
 // MASKED or HIDDEN in any ASCII case, a run of three or more asterisks or of
 // one letter x (net/url.URL.Redacted writes xxxxx), or the percent-encoded
-// [REDACTED]. Placeholders may sit inside quotes, commas and brackets, and
-// inside Go structs, Go maps and JSON objects whose field names are
-// identifiers; name=value pairs, as in a cookie, are accepted anywhere. Every
-// other byte, including a placeholder with an attached letter or digit, a
-// field value that is not a placeholder, or a name: label outside an object,
-// still requires masking.
+// [REDACTED]. Placeholders may sit inside quotes, commas, semicolons and
+// brackets, and inside Go structs, Go maps and JSON objects whose field names
+// are identifiers; name=value pairs, as in a cookie, are accepted anywhere.
+// Every other byte, including a placeholder with an attached letter or digit,
+// a field value that is not a placeholder, a name: label outside an object, a
+// label inside a quoted value or a label directly after another label, still
+// requires masking.
 func redactedCredentialValue(data []byte) bool {
-	var open maskedContainers
+	var state maskedState
 	marker := false
 	for at := 0; at < len(data); {
+		if n := state.label(data, at); n > 0 {
+			at += n
+			continue
+		}
 		if n := maskedPlaceholderLen(data, at); n > 0 {
-			marker = true
+			marker, state.afterLabel = true, false
 			at += n
 			continue
 		}
-		if n := maskedFieldLabelLen(data, at, open.object()); n > 0 {
-			at += n
-			continue
-		}
-		n, ok := maskedPunctuationLen(data, at, &open)
+		n, ok := state.punctuation(data, at)
 		if !ok {
 			return false
 		}
@@ -80,23 +81,56 @@ func redactedCredentialValue(data []byte) bool {
 	return marker
 }
 
-// maskedPunctuationLen consumes a container delimiter or a separator at
+// maskedState is the scanning state of redactedCredentialValue.
+type maskedState struct {
+	open maskedContainers
+	// quote is the open quote of a scalar value, or 0. Labels inside a
+	// quoted value are its contents, not field names.
+	quote byte
+	// afterLabel is set after a field name until its value starts, so
+	// user:secret:*** cannot pass as two field names.
+	afterLabel bool
+}
+
+// label consumes a field name and its separator at data[at], or returns 0.
+func (s *maskedState) label(data []byte, at int) int {
+	if s.quote != 0 || s.afterLabel {
+		return 0
+	}
+	n := maskedFieldLabelLen(data, at, s.open.object())
+	s.afterLabel = n > 0
+	return n
+}
+
+// punctuation consumes a container delimiter, a quote or a separator at
 // data[at]; any other byte is not part of a masked value.
-func maskedPunctuationLen(data []byte, at int, open *maskedContainers) (int, bool) {
+func (s *maskedState) punctuation(data []byte, at int) (int, bool) {
 	switch c := data[at]; {
 	case hasASCIIPrefix(data, at, "map["):
-		return len("map["), open.push(mapCloser)
+		s.afterLabel = false
+		return len("map["), s.open.push(mapCloser)
 	case c == '{':
-		return 1, open.push('}')
+		s.afterLabel = false
+		return 1, s.open.push('}')
 	case c == '[':
-		return 1, open.push(']')
+		s.afterLabel = false
+		return 1, s.open.push(']')
 	case c == '(':
-		return 1, open.push(')')
+		s.afterLabel = false
+		return 1, s.open.push(')')
 	case c == '}' || c == ']' || c == ')':
-		open.pop(c)
+		s.open.pop(c)
+		return 1, true
+	case c == '"' || c == '\'' || c == '`':
+		switch s.quote {
+		case 0:
+			s.quote = c
+		case c:
+			s.quote = 0
+		}
 		return 1, true
 	default:
-		return 1, strings.IndexByte(" \t\r\n\"'`,<>", c) >= 0
+		return 1, strings.IndexByte(" \t\r\n,;<>", c) >= 0
 	}
 }
 

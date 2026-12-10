@@ -36,6 +36,9 @@ func TestCredentialPlaceholdersFromOtherMaskersAreAlreadyMasked(t *testing.T) {
 		{"Go struct field holding a marker", "{Password:{Value:[REDACTED]}}"},
 		{"Go map holding a marker", "map[password:map[value:[REDACTED]]]"},
 		{"JSON object holding a marker", `password={"value":"[REDACTED]"}`},
+		{"field named like a placeholder", "password={hidden:[REDACTED]}"},
+		{"fields named like placeholders", "{Password:{masked:*** filtered:*** redacted:*** xxx:***}}"},
+		{"masked cookie pairs", "Cookie: session=***; csrf=***"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -62,6 +65,10 @@ func TestCredentialPlaceholderLookalikesStayCredentials(t *testing.T) {
 		{"label outside a container", "token=" + fixturePassword + ":[REDACTED]", fixturePassword},
 		{"label value beside a marker", `password={"value":"[REDACTED]","old":"` + fixturePassword + `"}`, fixturePassword},
 		{"unclosed container", "password={value:[REDACTED] " + fixturePassword, fixturePassword},
+		{"label inside a quoted JSON value", `password={"value":"` + fixturePassword + `:***"}`, fixturePassword},
+		{"pair inside a quoted JSON value", `password={"value":"` + fixturePassword + `=***"}`, fixturePassword},
+		{"label right after a label", "{Password:{value:" + fixturePassword + ":***}}", fixturePassword},
+		{"cookie pair with a visible value", "Cookie: session=***; csrf=" + fixturePassword, fixturePassword},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -154,7 +161,8 @@ func TestRedactedCredentialValueGrammar(t *testing.T) {
 		{"a label starting with a digit", "{1a:***}", false},
 		{"a label with hyphens and dots", "{a-b.c:***}", true},
 		{"a quoted label", `{"a":***}`, true},
-		{"a stray quote before a label", `{"a:***}`, true},
+		{"a label after an unclosed quote is quoted content", `{"a:***}`, false},
+		{"a quoted placeholder value", `{"a":"***"}`, true},
 		{"a quoted label with a value byte", `{"a"b:***}`, false},
 		{"a label at the end", "{a:", false},
 		{"a pair outside an object", "a=***", true},
