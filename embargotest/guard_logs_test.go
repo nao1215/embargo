@@ -74,6 +74,9 @@ func TestGuardLogHeaderFullPath(t *testing.T) {
 	}{
 		{"    /tmp/dir with spaces/probe_test.go:6: safe\n", true},
 		{`    C:\dir with spaces\probe_test.go:6: safe` + "\n", true},
+		{"    C:/dir with spaces/probe_test.go:6: safe\n", true},
+		{"    C:.go:6: drive only\n", true},
+		{"    C: x.go:6: drive and space\n", false},
 		{"    some words then probe_test.go:6: text\n", false},
 		{"     /tmp/extra indent_test.go:6: text\n", false},
 	} {
