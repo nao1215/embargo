@@ -129,16 +129,16 @@
     {
       "file": "internal/detect/btc.go",
       "name": "BTC.scanBech32",
-      "statements": 26,
-      "cyclomatic": 11,
-      "lines": 66
+      "statements": 24,
+      "cyclomatic": 10,
+      "lines": 61
     },
     {
       "file": "internal/detect/credential.go",
       "name": "Credential.scanPlain",
-      "statements": 30,
-      "cyclomatic": 11,
-      "lines": 38
+      "statements": 23,
+      "cyclomatic": 9,
+      "lines": 30
     },
     {
       "file": "internal/detect/credential_authorization.go",
@@ -186,15 +186,15 @@
       "file": "internal/detect/ipaddr.go",
       "name": "IPAddr.tryIPv4",
       "statements": 12,
-      "cyclomatic": 12,
+      "cyclomatic": 11,
       "lines": 32
     },
     {
       "file": "internal/detect/ipaddr.go",
       "name": "IPAddr.tryIPv6",
-      "statements": 14,
-      "cyclomatic": 12,
-      "lines": 36
+      "statements": 12,
+      "cyclomatic": 11,
+      "lines": 32
     },
     {
       "file": "internal/detect/jwt.go",
@@ -272,6 +272,13 @@
       "statements": 21,
       "cyclomatic": 11,
       "lines": 31
+    },
+    {
+      "file": "policy.go",
+      "name": "fieldPolicy.enter",
+      "statements": 28,
+      "cyclomatic": 13,
+      "lines": 38
     },
     {
       "file": "scanner.go",

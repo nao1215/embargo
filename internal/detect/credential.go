@@ -109,15 +109,21 @@ func (d *Credential) scanPlain(data []byte) []Finding {
 			i = end - 1
 		}
 	}
-	out = d.appendContextCredentials(out, data)
-	// Context and assignment recognizers may identify the same credential.
+	return unmaskedCredentials(data, d.appendContextCredentials(out, data))
+}
+
+// unmaskedCredentials sorts findings, removes duplicates, since context and
+// assignment recognizers may identify the same credential, and drops values
+// that another masker already replaced, whichever recognizer found them.
+func unmaskedCredentials(data []byte, out []Finding) []Finding {
 	slices.SortFunc(out, func(a, b Finding) int {
 		if n := cmp.Compare(a.Start, b.Start); n != 0 {
 			return n
 		}
 		return cmp.Compare(a.End, b.End)
 	})
-	return slices.CompactFunc(out, func(a, b Finding) bool { return a.Start == b.Start && a.End == b.End })
+	out = slices.CompactFunc(out, func(a, b Finding) bool { return a.Start == b.Start && a.End == b.End })
+	return slices.DeleteFunc(out, func(f Finding) bool { return redactedCredentialSpan(data, f.Start, f.End) })
 }
 
 // appendContextCredentials adds credentials recognized by their surrounding
@@ -180,10 +186,11 @@ func (d *Credential) assignmentName(data []byte, i int) (string, bool) {
 	return name, true
 }
 
-// acceptedAssignmentValue rejects already redacted values, token values
-// that only reference another object, and UUID idempotency tokens.
+// acceptedAssignmentValue rejects token values that only reference another
+// object and UUID idempotency tokens. Already masked values are accepted here
+// so that their bytes are skipped, and unmaskedCredentials drops them.
 func acceptedAssignmentValue(data []byte, start, end int, name string) bool {
-	return !redactedCredentialValue(data[start:end]) && (name != credentialTokenKey || !objectReference(data, start, end)) && !idempotencyToken(data, start, end, name) && !numericSessionID(data[start:end], name)
+	return (name != credentialTokenKey || !objectReference(data, start, end)) && !idempotencyToken(data, start, end, name) && !numericSessionID(data[start:end], name)
 }
 
 // numericSessionID reports a session key whose value is an integer, decimal
