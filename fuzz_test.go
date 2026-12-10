@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/nao1215/embargo/internal/detect"
@@ -105,6 +106,7 @@ func FuzzScanner(f *testing.F) {
 		}
 		want := make(map[findingKey]int)
 		decoded, positions := percentOracle(text)
+		joined, joinedPositions := tokenSeparatorOracle(decoded, positions)
 		for _, d := range detectors {
 			if Kind(d.Name()) == KindCredential {
 				for _, v := range credentialViewOracle(d, data, decoded, positions) {
@@ -112,8 +114,8 @@ func FuzzScanner(f *testing.F) {
 				}
 				continue
 			}
-			for _, v := range d.Scan(decoded) {
-				want[findingKey{Kind(v.DetectorName), positions[v.Start], positions[v.End], v.Confidence}]++
+			for _, v := range d.Scan(joined) {
+				want[findingKey{Kind(v.DetectorName), joinedPositions[v.Start], joinedPositions[v.End], v.Confidence}]++
 			}
 		}
 
@@ -294,6 +296,51 @@ func percentOracle(text string) (data []byte, positions []int) {
 		i++
 	}
 	return data, append(positions, len(text))
+}
+
+// tokenSeparatorOracle removes, from data, each run of non-ASCII Unicode
+// format characters (Cf), space separators (Zs), dash punctuation (Pd) and
+// dash math symbols that sits between two token characters (ASCII letters
+// and digits, full-width digits, '_', '-', '.', '/' and '+'), as the scanner
+// does before detectors run, so a value split by an invisible or foreign
+// separator is read whole. positions maps data to the original input and
+// carries its end sentinel; the result maps the joined bytes the same way.
+func tokenSeparatorOracle(data []byte, positions []int) (joined []byte, joinedPositions []int) {
+	separator := func(r rune) bool {
+		return r > unicode.MaxASCII && (unicode.In(r, unicode.Cf, unicode.Zs, unicode.Pd) || unicode.Is(unicode.Sm, r) && unicode.Is(unicode.Dash, r))
+	}
+	token := func(r rune) bool {
+		return r < utf8.RuneSelf && (r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || strings.ContainsRune("_-./+", r)) || r >= '０' && r <= '９'
+	}
+	for i := 0; i < len(data); {
+		r, size := utf8.DecodeRune(data[i:])
+		if !separator(r) {
+			joined = append(joined, data[i:i+size]...)
+			for j := range size {
+				joinedPositions = append(joinedPositions, positions[i+j])
+			}
+			i += size
+			continue
+		}
+		end := i + size
+		for end < len(data) {
+			next, width := utf8.DecodeRune(data[end:])
+			if !separator(next) {
+				break
+			}
+			end += width
+		}
+		before, _ := utf8.DecodeLastRune(data[:i])
+		after, _ := utf8.DecodeRune(data[end:])
+		if i == 0 || end == len(data) || !token(before) || !token(after) {
+			joined = append(joined, data[i:end]...)
+			for j := i; j < end; j++ {
+				joinedPositions = append(joinedPositions, positions[j])
+			}
+		}
+		i = end
+	}
+	return joined, append(joinedPositions, positions[len(data)])
 }
 
 func FuzzMask(f *testing.F) {
