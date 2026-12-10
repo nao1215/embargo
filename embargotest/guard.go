@@ -37,10 +37,13 @@ import (
 //
 // A scanner failure withholds that whole stream, as does a leak that markers
 // cannot isolate to lines. Output over the limit or a test binary that does not
-// exit cleanly fails the package with nothing replayed. At the deadline the
-// child gets SIGQUIT, so the Go runtime prints the running goroutines, or is
-// killed on Windows and Plan 9; the output is then checked and replayed and the
-// active tests are named. Each case has its own message.
+// exit cleanly fails the package; the output retained before that is checked
+// and replayed in the same way. At the deadline the child gets SIGQUIT, so the
+// Go runtime prints the running goroutines, or is killed on Windows and Plan 9;
+// the output is then checked and replayed and the active tests are named. In
+// all three cases the last line of each stream may be unfinished, and a value
+// it begins cannot be checked, so it is replaced by
+// "[embargotest: withheld line: cut off]". Each case has its own message.
 //
 // Guard passes -test.v=true to the child to observe framing. Without -test.v
 // on the command line, the === RUN, === PAUSE, === CONT, === NAME, --- PASS
@@ -169,20 +172,18 @@ func guardCommand(ctx context.Context, cmd *exec.Cmd, policy *policy, strip bool
 	runErr := cmd.Run()
 	timedOut := ctx.Err() != nil
 	var exitError *exec.ExitError
+	unclean := !timedOut && runErr != nil && !errors.As(runErr, &exitError)
+	code := guardReplay(capture, policy, [2]io.Writer{stdout, stderr}, capture.overflow || timedOut || unclean)
 	if capture.overflow {
-		guardMessage("embargotest: package output exceeded " + strconv.FormatInt(policy.maxBytes, 10) + " bytes; output withheld")
-		return 1
+		guardMessage("embargotest: package output exceeded " + strconv.FormatInt(policy.maxBytes, 10) + " bytes; output past the limit withheld")
 	}
-	if !timedOut && runErr != nil && !errors.As(runErr, &exitError) {
-		guardMessage("embargotest: package test binary did not run to a clean exit; output withheld")
-		return 1
+	if unclean {
+		guardMessage("embargotest: package test binary did not run to a clean exit")
 	}
-	code := guardReplay(capture, policy, [2]io.Writer{stdout, stderr})
 	if timedOut {
 		guardMessage("embargotest: package timed out after " + policy.timeout.String() + "; active tests: " + guardNames(capture.open, policy))
-		return 1
 	}
-	if runErr != nil {
+	if capture.overflow || timedOut || runErr != nil {
 		return 1
 	}
 	return code

@@ -32,17 +32,30 @@ type guardWithheld struct {
 	failed, whole bool
 }
 
+// guardCutMarker replaces the unfinished last line of a stream that was cut
+// off. Its end was never seen, so a value it begins, such as a card number or
+// token, cannot be checked.
+const guardCutMarker = "[embargotest: withheld line: cut off]"
+
 // guardReplay writes each checked stream to its writer and reports every
 // withheld line, leak and scanner failure. It returns 1 on any of them or a
-// failed write.
-func guardReplay(capture *guardCapture, policy *policy, writers [2]io.Writer) int {
+// failed write. When cut is set, the child stopped or its output passed the
+// limit, so the unfinished last line of each stream is withheld as well.
+func guardReplay(capture *guardCapture, policy *policy, writers [2]io.Writer, cut bool) int {
 	code := 0
 	for i, stream := range []string{"stdout", "stderr"} {
-		result := guardWithhold(capture.data[i], policy)
+		data, unfinished := capture.data[i], false
+		if cut && len(data) > 0 && data[len(data)-1] != '\n' {
+			data, unfinished = data[:bytes.LastIndexByte(data, '\n')+1], true
+		}
+		result := guardWithhold(data, policy)
 		if result.failed {
 			guardMessage("embargotest: scanner failed on " + stream + "; stream withheld")
 			code = 1
 			continue
+		}
+		if unfinished {
+			result.data = append(slices.Clip(result.data), guardCutMarker...)
 		}
 		if _, err := writers[i].Write(result.data); err != nil {
 			code = 1

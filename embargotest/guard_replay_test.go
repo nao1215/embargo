@@ -161,9 +161,37 @@ func TestGuardReplayKeepsTheOtherStream(t *testing.T) {
 			capture := &guardCapture{data: [2][]byte{[]byte(tc.stdout), []byte("safe diagnostic\n")}}
 			policy := guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(tc.detector)))})
 			var stdout, stderr bytes.Buffer
-			if code := guardReplay(capture, policy, [2]io.Writer{&stdout, &stderr}); code != 1 || stdout.Len() != 0 || stderr.String() != "safe diagnostic\n" {
+			if code := guardReplay(capture, policy, [2]io.Writer{&stdout, &stderr}, false); code != 1 || stdout.Len() != 0 || stderr.String() != "safe diagnostic\n" {
 				t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestGuardReplayWithholdsTheUnfinishedLineOfACutStream(t *testing.T) {
+	t.Parallel()
+	// A card number cut off at the limit is no finding, but its start must
+	// not be replayed either.
+	capture := &guardCapture{data: [2][]byte{[]byte("complete line\ncard 4111 1111"), []byte("done\n")}}
+	for _, tc := range []struct {
+		name   string
+		stdout string
+		cut    bool
+	}{
+		{"cut", "complete line\n" + guardCutMarker, true},
+		{"finished", "complete line\ncard 4111 1111", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			if code := guardReplay(capture, guardPolicy(nil), [2]io.Writer{&stdout, &stderr}, tc.cut); code != 0 || stdout.String() != tc.stdout || stderr.String() != "done\n" {
+				t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+	var stdout, stderr bytes.Buffer
+	leaking := &guardCapture{data: [2][]byte{[]byte(defaultCanary + "\npartial"), nil}}
+	if code := guardReplay(leaking, guardPolicy(nil), [2]io.Writer{&stdout, &stderr}, true); code != 1 || stdout.String() != "[embargotest: withheld line: fake secret]\n"+guardCutMarker {
+		t.Fatalf("code %d, stdout %q", code, stdout.String())
 	}
 }

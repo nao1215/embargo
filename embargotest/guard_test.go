@@ -68,7 +68,7 @@ func checkGuardMode(t *testing.T, mode string, output []byte) {
 		}
 		return
 	case "overflow":
-		want = []string{"embargotest: package output exceeded 128 bytes"}
+		want = []string{guardCutMarker, "embargotest: package output exceeded 128 bytes; output past the limit withheld"}
 	case "timeout":
 		want = []string{"fast done\n", "embargotest: package timed out after 1s; active tests: TestPackageOutput"}
 		if runtime.GOOS != "windows" {
@@ -341,9 +341,9 @@ func TestGuardModelChild(t *testing.T) {
 		os.Exit(9)
 	}
 	for _, state := range trace {
-		chunk := []byte("public-model-output-padding-0000")
+		chunk := []byte("public-model-output-padding-0000\n")
 		if state.Op == "leak" {
-			chunk = []byte(defaultCanary)
+			chunk = []byte(defaultCanary + "\n")
 		}
 		if state.Op == "safe" || state.Op == "leak" {
 			var out io.Writer = os.Stdout
@@ -412,16 +412,16 @@ func TestQuintGuardReplay(t *testing.T) {
 	}
 	for i, trace := range modelTraces[guardState](t, "guard") {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
-			capture := &guardCapture{maxBytes: 128}
+			capture := &guardCapture{maxBytes: 4 * int64(modelChunk)}
 			var last guardState
 			for _, state := range trace {
 				if state.Op == "safe" || state.Op == "leak" {
 					writer := &guardStream{capture: capture, index: state.Which}
-					if _, err := writer.Write(bytes.Repeat([]byte("x"), 32)); err != nil {
+					if _, err := writer.Write(bytes.Repeat([]byte("x"), modelChunk)); err != nil {
 						t.Fatal(err)
 					}
 				}
-				if capture.retained != int64((state.Sizes[0]+state.Sizes[1])*32) || capture.overflow != state.Overflow {
+				if capture.retained != int64((state.Sizes[0]+state.Sizes[1])*modelChunk) || capture.overflow != state.Overflow {
 					t.Fatal("capture differs from model")
 				}
 				last = state
@@ -440,7 +440,7 @@ func TestQuintGuardReplay(t *testing.T) {
 			}
 			cmd := exec.CommandContext(ctx, executable, "-test.run=^TestGuardModelChild$")
 			cmd.Env = append(os.Environ(), "EMBARGO_MODEL_CHILD="+string(raw), "EMBARGO_MODEL_READY="+ready)
-			policy := guardPolicy([]Option{WithMaxBytes(128), WithTimeout(time.Second)})
+			policy := guardPolicy([]Option{WithMaxBytes(4 * int64(modelChunk)), WithTimeout(time.Second)})
 			if last.ScannerFailed {
 				policy.scanner = embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(&panickingGuardDetector{}))
 			}
@@ -450,19 +450,47 @@ func TestQuintGuardReplay(t *testing.T) {
 				t.Fatalf("exit %d != %d", code, last.Code)
 			}
 			for stream, output := range [][]byte{stdout.Bytes(), stderr.Bytes()} {
-				want := 0
-				if slices.Contains(last.Replay, stream) {
-					want = last.Sizes[stream] * 32
-				}
-				// Chunks have no newline, so a stream with a leak is one withheld line.
-				if slices.Contains(last.Withheld, stream) && !bytes.Equal(output, []byte("[embargotest: withheld line: fake secret]")) {
-					t.Fatalf("stream %d: leaking stream was not withheld as one line: %q", stream, output)
-				}
-				if (!slices.Contains(last.Withheld, stream) && len(output) != want) || bytes.Contains(output, []byte(defaultCanary)) {
-					t.Fatalf("stream %d: replay differs from model", stream)
-				}
+				checkModelReplay(t, &last, stream, output)
 			}
 		})
+	}
+}
+
+// modelChunk is the size of one modeled write: a line of the canary or of
+// public output, newline included.
+const modelChunk = len(defaultCanary) + 1
+
+// checkModelReplay checks one replayed stream against the final model state:
+// one line per retained chunk, where the leaking ones of a withheld stream are
+// markers.
+func checkModelReplay(t *testing.T, last *guardState, stream int, output []byte) {
+	t.Helper()
+	if bytes.Contains(output, []byte(defaultCanary)) {
+		t.Fatalf("stream %d: the canary was replayed", stream)
+	}
+	if !slices.Contains(last.Replay, stream) {
+		if len(output) != 0 {
+			t.Fatalf("stream %d: replayed %q, want nothing", stream, output)
+		}
+		return
+	}
+	lines := slices.Collect(bytes.Lines(output))
+	const leakMarker = "[embargotest: withheld line: fake secret]\n"
+	for i, line := range lines {
+		cut := i == len(lines)-1 && string(line) == guardCutMarker
+		if bytes.Contains(line, []byte("embargo-fake")) || (len(line) != modelChunk && string(line) != leakMarker && !cut) {
+			t.Fatalf("stream %d: line %q is neither a retained chunk nor a marker", stream, line)
+		}
+	}
+	// Past the limit, the order in which the two pipes reach the capture
+	// decides which writes it retains, so only the safety properties above
+	// hold. Otherwise each retained chunk is one line.
+	if last.Overflow {
+		return
+	}
+	marked := slices.ContainsFunc(lines, func(line []byte) bool { return string(line) == leakMarker })
+	if len(lines) != last.Sizes[stream] || marked != slices.Contains(last.Withheld, stream) {
+		t.Fatalf("stream %d: replay %q differs from model %+v", stream, output, last)
 	}
 }
 

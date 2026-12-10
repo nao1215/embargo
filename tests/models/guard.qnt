@@ -1,8 +1,9 @@
 // The parent retains both pipes under one limit, then checks complete streams.
 // Abstract chunks have one byte. Replay uses larger chunks and the same limit.
-// A stream with a leak is replayed with its leaking lines withheld; a timed-out
-// child is still checked and replayed, while overflow and scanner failure
-// withhold everything.
+// A stream with a leak is replayed with its leaking lines withheld. A
+// timed-out child and output past the limit are still checked, and what was
+// retained is replayed; a write dropped at the limit never reaches the replay.
+// Only scanner failure withholds everything.
 module guard {
  var s: { sizes: List[int], leaks: Set[int], phase: int, overflow: bool, timeout: bool, scannerFailed: bool, exitFailed: bool, replay: Set[int], withheld: Set[int], code: int, op: str, which: int }
  action init = s' = { sizes: [0,0], leaks: Set(), phase: 0, overflow: false, timeout: false, scannerFailed: false, exitFailed: false, replay: Set(), withheld: Set(), code: 0, op: "init", which: 0 }
@@ -19,7 +20,7 @@ module guard {
    op != "scannerFailure" or s.sizes[0] + s.sizes[1] > 0,
    s' = { ...s,
     sizes: if (writing and not(full)) s.sizes.replaceAt(w, s.sizes[w] + 1) else s.sizes,
-    leaks: if (op == "leak") s.leaks.union(Set(w)) else s.leaks,
+    leaks: if (op == "leak" and not(full)) s.leaks.union(Set(w)) else s.leaks,
     overflow: s.overflow or (writing and full),
     phase: if (writing) 0 else 1,
     timeout: op == "timeout", scannerFailed: op == "scannerFailure", exitFailed: op == "exitFailure",
@@ -31,13 +32,13 @@ module guard {
   s.phase == 1,
   s' = { ...s, phase: 2, op: "check",
    code: if (s.overflow or s.timeout or s.scannerFailed or s.exitFailed or s.leaks != Set()) 1 else 0,
-   replay: if (s.overflow or s.scannerFailed) Set() else Set(0,1),
-   withheld: if (s.overflow or s.scannerFailed) Set() else s.leaks
+   replay: if (s.scannerFailed) Set() else Set(0,1),
+   withheld: if (s.scannerFailed) Set() else s.leaks
   }
  }
  action done = all { s.phase == 2, s' = { ...s, op: "done" } }
  action step = any { capture, check, done }
  val invariant = s.sizes[0] + s.sizes[1] <= 4 and s.replay.intersect(s.leaks) == s.withheld and
-  ((s.overflow or s.scannerFailed) implies s.replay == Set()) and
+  (s.scannerFailed implies s.replay == Set()) and
   (s.replay != Set() implies s.phase == 2)
 }

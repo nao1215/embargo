@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- embargotest `Guard` replays the checked output when the package exceeds the output limit or the test binary does not exit cleanly, with leaking lines withheld as usual. It printed nothing in these cases, so the failure that produced the output could not be seen.
+
 ### Fixed
 
+- embargotest `Guard` replayed the unfinished last line of a test binary that hit its deadline. A value cut off there, such as the first digits of a card number, matched no detector and was printed. After a timeout, output over the limit or an unclean exit, the last line of each stream is now withheld as `[embargotest: withheld line: cut off]` unless it ended with a newline.
 - embargotest `CheckValue` did not scan the fmt/unexported paths with detectors, because fmt prints a pointer field there as an address, such as `Password:0xc000012345`, and the credential detector reported it. A type whose String, LogValue and marshalers mask its value but whose unexported field holds a card number therefore passed while `%v` of a struct holding it printed the number. These paths are now scanned like the others. A finding is ignored only when nothing remains of it but a field label, brackets and the addresses and type names of what the value holds.
 
 ## [0.22.0] - 2026-12-10
