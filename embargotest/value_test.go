@@ -291,3 +291,12 @@ func TestCheckValueDetectsAValueThatIsNotTheCanary(t *testing.T) {
 		t.Errorf("messages = %q, want the fmt/%%v path with kind pan", p.messages)
 	}
 }
+
+func TestValueLeakReportsAFailedScanner(t *testing.T) {
+	t.Parallel()
+	policy := newPolicy(defaultTimeout, []Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(panicDetector{})))})
+	leaked, kinds := valueLeak([]byte("opaque output"), policy, true)
+	if !leaked || kinds != " (scanner failed)" {
+		t.Errorf("valueLeak with a panicking detector = %v, %q, want true, \" (scanner failed)\"", leaked, kinds)
+	}
+}

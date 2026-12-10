@@ -29,29 +29,29 @@
   },
   {
     "file": "embargotest/http.go",
-    "start": 184,
-    "end": 187,
-    "sha256": "8c2e3490620a1e55ce8d0ce146a718eb38d33275910ffad7ed17c386476cdd33",
+    "start": 213,
+    "end": 216,
+    "sha256": "73bf16de32b4abe1ef2250e7459f236524300a930b8aa9f25b775435d4548e28",
     "reason": "encoding/json.Marshal receives only map[string][]string; these values have no custom marshaler or unsupported type."
   },
   {
     "file": "embargotest/json.go",
-    "start": 94,
-    "end": 95,
+    "start": 111,
+    "end": 112,
     "sha256": "f043155ee1279e89967ed108a020784d0bbd987567c9b2debcb03f16f528fe8d",
     "reason": "encoding/json.Decoder.Token reports malformed JSON as an error before this delimiter fallback; only object and array opening delimiters reach the switch."
   },
   {
     "file": "embargotest/json.go",
-    "start": 109,
-    "end": 111,
+    "start": 126,
+    "end": 128,
     "sha256": "b965f9d206197b5c8f458fa1cdbfe5573b17f3a1f10e2b7631da4eff109fcba1",
     "reason": "encoding/json.Decoder.Token enforces string object keys and returns an error before a non-string key can be observed."
   },
   {
     "file": "embargotest/run.go",
-    "start": 22,
-    "end": 24,
+    "start": 24,
+    "end": 26,
     "sha256": "8beba6f9550b341f36af78ce74c4601d1ab36d7f0564dceab9a54cd9596bd1c5",
     "reason": "os.Executable cannot be made to fail portably inside an already running Go test binary; start failures and unavailable helpers are tested through the actual supervisor."
   },

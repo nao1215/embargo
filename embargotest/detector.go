@@ -119,18 +119,18 @@ func (r *Recorder) observeMetadata(sink string, data []byte) {
 // header values and interim responses are reported as "observed HTTP headers"
 // without positions.
 func (r *Recorder) contentReasons(captures map[string][]byte, interim [][]byte, metadataLeaks map[string]bool, metadataKinds map[string]map[embargo.Kind]bool, scannerFailed bool) []string {
-	found := sinkFindings{leaked: map[string]string{}, kinds: map[string]map[embargo.Kind][]string{}, failed: scannerFailed}
+	found := sinkFindings{leaked: map[string]position{}, kinds: map[string]map[embargo.Kind][]position{}, failed: scannerFailed}
 	for sink, kinds := range metadataKinds {
 		name := r.metadataSinkName(sink)
 		if found.kinds[name] == nil {
-			found.kinds[name] = map[embargo.Kind][]string{}
+			found.kinds[name] = map[embargo.Kind][]position{}
 		}
 		for kind := range kinds {
-			found.kinds[name][kind] = append(found.kinds[name][kind], "")
+			found.kinds[name][kind] = append(found.kinds[name][kind], position{})
 		}
 	}
 	for sink := range metadataLeaks {
-		found.leaked[r.metadataSinkName(sink)] = ""
+		found.leaked[r.metadataSinkName(sink)] = position{}
 	}
 	for _, capture := range interim {
 		r.observeSink(&found, httpHeadersSink, nil, capture)
@@ -150,11 +150,28 @@ func (r *Recorder) metadataSinkName(sink string) string {
 }
 
 // sinkFindings collects, per printable sink name, where the canary appeared and
-// the positions of each finding kind. A position is empty when unknown.
+// the positions of each finding kind.
 type sinkFindings struct {
-	kinds  map[string]map[embargo.Kind][]string
-	leaked map[string]string
+	kinds  map[string]map[embargo.Kind][]position
+	leaked map[string]position
 	failed bool
+}
+
+// position is a 1-based line and byte column in a capture. A zero line means
+// the position is unknown and a zero column that only the line is known.
+// Neither number can carry captured bytes.
+type position struct{ line, column int }
+
+// String renders "line L column C", "line L" or "" for an unknown position.
+func (p position) String() string {
+	text := ""
+	if p.line > 0 {
+		text = "line " + strconv.Itoa(p.line)
+	}
+	if p.column > 0 {
+		text += " column " + strconv.Itoa(p.column)
+	}
+	return text
 }
 
 // maxPositions bounds the positions listed for one kind in one sink.
@@ -164,7 +181,7 @@ const maxPositions = 3
 // positions are reported, or nil when positions would not help the reader.
 func (r *Recorder) observeSink(found *sinkFindings, name string, located, capture []byte) {
 	if containsCanary(capture, r.policy.needles) {
-		if _, seen := found.leaked[name]; !seen || found.leaked[name] == "" {
+		if found.leaked[name].line == 0 {
 			found.leaked[name] = canaryPosition(located, r.policy.needles)
 		}
 	}
@@ -172,13 +189,13 @@ func (r *Recorder) observeSink(found *sinkFindings, name string, located, captur
 	found.failed = found.failed || failed
 	for _, f := range findings {
 		if found.kinds[name] == nil {
-			found.kinds[name] = map[embargo.Kind][]string{}
+			found.kinds[name] = map[embargo.Kind][]position{}
 		}
-		position := ""
+		at := position{}
 		if located != nil {
-			position = linePosition(located, f.Start, true)
+			at = linePosition(located, f.Start, true)
 		}
-		found.kinds[name][f.Kind] = append(found.kinds[name][f.Kind], position)
+		found.kinds[name][f.Kind] = append(found.kinds[name][f.Kind], at)
 	}
 }
 
@@ -189,8 +206,8 @@ func (found *sinkFindings) reasons(r *Recorder) []string {
 		parts := make([]string, 0, len(found.leaked))
 		for _, name := range slices.Sorted(maps.Keys(found.leaked)) {
 			part := name
-			if found.leaked[name] != "" {
-				part += " at " + found.leaked[name]
+			if at := found.leaked[name]; at.line > 0 {
+				part += " at " + at.String()
 			}
 			parts = append(parts, part)
 		}
@@ -211,22 +228,25 @@ func (found *sinkFindings) reasons(r *Recorder) []string {
 
 // kindPositions renders each printable kind with up to maxPositions known
 // positions. Kinds that print the same, such as two custom kinds, merge.
-func kindPositions(r *Recorder, kinds map[embargo.Kind][]string) string {
-	byName := map[string][]string{}
+func kindPositions(r *Recorder, kinds map[embargo.Kind][]position) string {
+	byName := map[string][]position{}
 	for kind, positions := range kinds {
 		name := r.policy.printableKind(kind)
 		byName[name] = append(byName[name], positions...)
 	}
 	parts := make([]string, 0, len(byName))
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
-		known := slices.DeleteFunc(slices.Clone(byName[name]), func(p string) bool { return p == "" })
-		slices.SortStableFunc(known, comparePositions)
+		known := slices.DeleteFunc(slices.Clone(byName[name]), func(p position) bool { return p.line == 0 })
+		slices.SortFunc(known, func(a, b position) int { return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.column, b.column)) })
 		known = slices.Compact(known)
 		part := name
 		if len(known) > 0 {
-			shown := known[:min(len(known), maxPositions)]
-			part += " at " + strings.Join(shown, ", ")
-			if extra := len(known) - len(shown); extra > 0 {
+			texts := make([]string, 0, maxPositions)
+			for _, p := range known[:min(len(known), maxPositions)] {
+				texts = append(texts, p.String())
+			}
+			part += " at " + strings.Join(texts, ", ")
+			if extra := len(known) - len(texts); extra > 0 {
 				part += " and " + strconv.Itoa(extra) + " more"
 			}
 		}
@@ -235,63 +255,32 @@ func kindPositions(r *Recorder, kinds map[embargo.Kind][]string) string {
 	return strings.Join(parts, "; ")
 }
 
-// comparePositions orders "line L column C" texts by line, then column.
-func comparePositions(a, b string) int {
-	const lineWord, columnWord = 1, 3
-	return cmp.Or(cmp.Compare(positionNumber(a, lineWord), positionNumber(b, lineWord)), cmp.Compare(positionNumber(a, columnWord), positionNumber(b, columnWord)))
-}
-
-// positionNumber returns the number at word index of a position text.
-func positionNumber(position string, index int) int {
-	words := strings.Fields(position)
-	if index >= len(words) {
-		return 0
-	}
-	n, err := strconv.Atoi(words[index])
-	if err != nil {
-		return 0
-	}
-	return n
-}
-
-// linePosition renders a 1-based line and, when column is set, a 1-based byte
-// column for offset in data. Neither number can carry captured bytes.
-func linePosition(data []byte, offset int, column bool) string {
-	line := bytes.Count(data[:offset], []byte{'\n'}) + 1
-	text := "line " + strconv.Itoa(line)
+// linePosition returns the line of offset in data and, when column is set,
+// its byte column.
+func linePosition(data []byte, offset int, column bool) position {
+	at := position{line: bytes.Count(data[:offset], []byte{'\n'}) + 1}
 	if column {
-		text += " column " + strconv.Itoa(offset-bytes.LastIndexByte(data[:offset], '\n'))
+		at.column = offset - bytes.LastIndexByte(data[:offset], '\n')
 	}
-	return text
+	return at
 }
 
-// canaryPosition locates the earliest raw canary representation, or the first
-// line holding one only after decoding, or returns "" when the canary spans
-// lines or located is nil.
-func canaryPosition(located []byte, needles [][]byte) string {
-	if located == nil {
-		return ""
-	}
-	first := -1
+// canaryPosition locates the earliest raw canary representation, or else the
+// first line that holds the canary only after decoding. The position stays
+// unknown for interim HTTP headers, whose capture is not located.
+func canaryPosition(located []byte, needles [][]byte) position {
+	at, first := position{}, -1
 	for _, needle := range needles {
 		if index := bytes.Index(located, needle); len(needle) > 0 && index >= 0 && (first < 0 || index < first) {
 			first = index
 		}
 	}
 	if first >= 0 {
-		return linePosition(located, first, true)
+		at = linePosition(located, first, true)
+	} else if lines := guardDecodedCanaryLines(located, needles, nil); len(lines) > 0 {
+		at = linePosition(located, lines[0].Start, false)
 	}
-	for start := 0; start < len(located); {
-		end := len(located)
-		if index := bytes.IndexByte(located[start:], '\n'); index >= 0 {
-			end = start + index
-		}
-		if containsCanary(located[start:end], needles) {
-			return linePosition(located, start, false)
-		}
-		start = end + 1
-	}
-	return ""
+	return at
 }
 
 // httpHeadersSink names transient header values and interim responses.

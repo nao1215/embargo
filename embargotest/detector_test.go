@@ -1,6 +1,7 @@
 package embargotest
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -296,6 +297,7 @@ func TestFailureLocatesFindingsByLineAndColumn(t *testing.T) {
 		{"findings on later lines", "start\nuser alice@example.com\ncard 4111111111111111 ok", "app.log (email at line 2 column 6; pan at line 3 column 6)"},
 		{"many findings of one kind", "a@example.com b@example.com\nc@example.com\nd@example.com e@example.com", "app.log (email at line 1 column 1, line 1 column 15, line 2 column 1 and 2 more)"},
 		{"canary in a line", "token " + defaultCanary + "\n", ""},
+		{"canary percent-encoded on a later line", "start\nnext=" + percentEveryByte(defaultCanary) + "\n", "line 2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -308,8 +310,11 @@ func TestFailureLocatesFindingsByLineAndColumn(t *testing.T) {
 			}
 			p.finish()
 			want := "embargotest: sensitive data appeared in captured output: " + tc.want
-			if tc.want == "" {
+			switch tc.want {
+			case "":
 				want = "embargotest: the fake secret appeared in captured output: app.log at line 1 column 7"
+			case "line 2":
+				want = "embargotest: the fake secret appeared in captured output: app.log at line 2"
 			}
 			if !slices.Contains(p.messages, want) {
 				t.Errorf("messages = %q, want one of them %q", p.messages, want)
@@ -344,4 +349,13 @@ func TestAllowedValuesIgnoreCaseOnlyWhereKindsDo(t *testing.T) {
 			p.finish()
 		})
 	}
+}
+
+// percentEveryByte escapes every byte, as a character-by-character encoder does.
+func percentEveryByte(text string) string {
+	escaped := make([]string, 0, len(text))
+	for i := range len(text) {
+		escaped = append(escaped, fmt.Sprintf("%%%02X", text[i]))
+	}
+	return strings.Join(escaped, "")
 }
