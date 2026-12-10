@@ -36,232 +36,232 @@
   },
   "benchmarks": {
     "BenchmarkComparison/clean/embargo": {
-      "ns/op": 2001.0,
+      "ns/op": 799.75,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparison/clean/embargo-default": {
-      "ns/op": 2041.5,
+      "ns/op": 805.05,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparison/clean/ferret-scan": {
-      "ns/op": 191460.5,
+      "ns/op": 80711.0,
       "B/op": 7209.0,
       "allocs/op": 83.0
     },
     "BenchmarkComparison/clean/go-masker": {
-      "ns/op": 3041.5,
+      "ns/op": 1267.0,
       "B/op": 8.0,
       "allocs/op": 1.0
     },
     "BenchmarkComparison/clean/masq": {
-      "ns/op": 6407.5,
+      "ns/op": 2682.0,
       "B/op": 792.0,
       "allocs/op": 50.0
     },
     "BenchmarkComparison/clean/pii-shield": {
-      "ns/op": 10342.5,
+      "ns/op": 4265.0,
       "B/op": 488.0,
       "allocs/op": 4.0
     },
     "BenchmarkComparison/clean/plain": {
-      "ns/op": 1008.5,
+      "ns/op": 407.6,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparison/flat/embargo": {
-      "ns/op": 3073.5,
+      "ns/op": 1181.0,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparison/flat/embargo-default": {
-      "ns/op": 3864.0,
+      "ns/op": 1512.0,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparison/flat/ferret-scan": {
-      "ns/op": 276411.0,
-      "B/op": 53557.0,
+      "ns/op": 113035.5,
+      "B/op": 53556.0,
       "allocs/op": 385.0
     },
     "BenchmarkComparison/flat/go-masker": {
-      "ns/op": 3234.0,
+      "ns/op": 1351.0,
       "B/op": 48.0,
       "allocs/op": 3.0
     },
     "BenchmarkComparison/flat/masq": {
-      "ns/op": 7113.5,
+      "ns/op": 2984.0,
       "B/op": 672.0,
       "allocs/op": 32.0
     },
     "BenchmarkComparison/flat/pii-shield": {
-      "ns/op": 11072.5,
+      "ns/op": 4407.0,
       "B/op": 702.0,
       "allocs/op": 11.0
     },
     "BenchmarkComparison/flat/plain": {
-      "ns/op": 940.9000000000001,
+      "ns/op": 387.65,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparison/large50/embargo": {
-      "ns/op": 22890.0,
-      "B/op": 4098.0,
+      "ns/op": 9726.5,
+      "B/op": 4097.0,
       "allocs/op": 2.0
     },
     "BenchmarkComparison/large50/embargo-default": {
-      "ns/op": 23927.5,
-      "B/op": 4098.0,
+      "ns/op": 10158.5,
+      "B/op": 4097.0,
       "allocs/op": 2.0
     },
     "BenchmarkComparison/large50/ferret-scan": {
-      "ns/op": 2220438.5,
-      "B/op": 71018.0,
+      "ns/op": 956119.0,
+      "B/op": 71014.0,
       "allocs/op": 386.0
     },
     "BenchmarkComparison/large50/go-masker": {
-      "ns/op": 31786.5,
+      "ns/op": 13301.0,
       "B/op": 2096.0,
       "allocs/op": 4.0
     },
     "BenchmarkComparison/large50/masq": {
-      "ns/op": 139325.5,
-      "B/op": 12708.0,
+      "ns/op": 58717.0,
+      "B/op": 12707.0,
       "allocs/op": 561.0
     },
     "BenchmarkComparison/large50/pii-shield": {
-      "ns/op": 148994.0,
-      "B/op": 8370.0,
+      "ns/op": 61277.5,
+      "B/op": 8369.0,
       "allocs/op": 12.0
     },
     "BenchmarkComparison/large50/plain": {
-      "ns/op": 8599.0,
+      "ns/op": 3671.5,
       "B/op": 2048.0,
       "allocs/op": 1.0
     },
     "BenchmarkComparison/map/embargo": {
-      "ns/op": 7067.5,
+      "ns/op": 2944.5,
       "B/op": 522.0,
       "allocs/op": 14.0
     },
     "BenchmarkComparison/map/embargo-default": {
-      "ns/op": 8302.0,
+      "ns/op": 3260.0,
       "B/op": 522.0,
       "allocs/op": 14.0
     },
     "BenchmarkComparison/map/ferret-scan": {
-      "ns/op": 330153.0,
-      "B/op": 54138.0,
+      "ns/op": 134457.0,
+      "B/op": 54137.0,
       "allocs/op": 391.0
     },
     "BenchmarkComparison/map/go-masker": {
-      "ns/op": 8020.0,
+      "ns/op": 3328.0,
       "B/op": 1448.0,
       "allocs/op": 29.0
     },
     "BenchmarkComparison/map/masq": {
-      "ns/op": 12759.5,
+      "ns/op": 5232.5,
       "B/op": 1744.0,
       "allocs/op": 63.0
     },
     "BenchmarkComparison/map/pii-shield": {
-      "ns/op": 16381.5,
+      "ns/op": 6408.0,
       "B/op": 1184.0,
       "allocs/op": 22.0
     },
     "BenchmarkComparison/map/plain": {
-      "ns/op": 1395.5,
+      "ns/op": 1130.0,
       "B/op": 288.0,
       "allocs/op": 9.0
     },
     "BenchmarkComparison/nested/embargo": {
-      "ns/op": 5298.0,
+      "ns/op": 2279.5,
       "B/op": 250.0,
       "allocs/op": 4.0
     },
     "BenchmarkComparison/nested/embargo-default": {
-      "ns/op": 5609.5,
+      "ns/op": 2462.5,
       "B/op": 250.0,
       "allocs/op": 4.0
     },
     "BenchmarkComparison/nested/ferret-scan": {
-      "ns/op": 173947.0,
-      "B/op": 47608.0,
+      "ns/op": 139650.5,
+      "B/op": 47607.0,
       "allocs/op": 264.0
     },
     "BenchmarkComparison/nested/go-masker": {
-      "ns/op": 6667.0,
+      "ns/op": 2799.0,
       "B/op": 800.0,
       "allocs/op": 19.0
     },
     "BenchmarkComparison/nested/masq": {
-      "ns/op": 11961.5,
+      "ns/op": 4861.5,
       "B/op": 1784.0,
       "allocs/op": 61.0
     },
     "BenchmarkComparison/nested/pii-shield": {
-      "ns/op": 17529.5,
+      "ns/op": 7144.5,
       "B/op": 960.0,
       "allocs/op": 18.0
     },
     "BenchmarkComparison/nested/plain": {
-      "ns/op": 1353.5,
+      "ns/op": 559.05,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparisonFormatter/clean": {
-      "ns/op": 1299.0,
+      "ns/op": 531.95,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparisonFormatter/flat": {
-      "ns/op": 1434.5,
+      "ns/op": 611.3499999999999,
       "B/op": 32.0,
       "allocs/op": 2.0
     },
     "BenchmarkComparisonFormatter/large50": {
-      "ns/op": 17430.5,
+      "ns/op": 7439.5,
       "B/op": 7872.0,
       "allocs/op": 10.0
     },
     "BenchmarkComparisonFormatter/map": {
-      "ns/op": 1033.5,
+      "ns/op": 435.95000000000005,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparisonFormatter/nested": {
-      "ns/op": 1036.5,
+      "ns/op": 431.8,
       "B/op": 0.0,
       "allocs/op": 0.0
     },
     "BenchmarkComparisonStruct/embargo": {
-      "ns/op": 3324.5,
+      "ns/op": 1392.0,
       "B/op": 306.0,
       "allocs/op": 4.0
     },
     "BenchmarkComparisonStruct/go_mask": {
-      "ns/op": 1384.5,
+      "ns/op": 571.9,
       "B/op": 328.0,
       "allocs/op": 7.0
     },
     "BenchmarkComparisonText/embargo": {
-      "ns/op": 4465.5,
+      "ns/op": 1816.0,
       "B/op": 848.0,
       "allocs/op": 10.0
     },
     "BenchmarkComparisonText/godlp": {
-      "ns/op": 70250.0,
+      "ns/op": 28736.5,
       "B/op": 11713.0,
       "allocs/op": 59.0
     },
     "BenchmarkStructuredPath/json_shape": {
-      "ns/op": 3334.0,
+      "ns/op": 1396.5,
       "B/op": 306.0,
       "allocs/op": 4.0
     },
     "BenchmarkStructuredPath/old_string": {
-      "ns/op": 1470.5,
+      "ns/op": 584.75,
       "B/op": 576.0,
       "allocs/op": 7.0
     }
@@ -287,8 +287,8 @@
     "golang.org/x/text",
     "gopkg.in/yaml.v2"
   ],
-  "raw_sha256": "5d3d55513228bb39df924cbf826353fe5bb78f45d526da93a6d8ebbf86e6dbde",
-  "benchstat_sha256": "c7d954277a4bb2a7a87fc74eec1851988ff3a6f0e8fb713115d8c783ec97e8a2",
+  "raw_sha256": "64938bcf57314d2ac38600ed0219f82bcb1778c1d65c70f49f0a2d537255e7bd",
+  "benchstat_sha256": "974c02ac6be012785a1451ba83f03e9f63d2811b4264fa4e40e75c3baf857774",
   "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
   "affinity": [
     0,
