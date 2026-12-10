@@ -51,7 +51,7 @@ scoop install embargo
 [Releases](https://github.com/nao1215/embargo/releases) also have archives for Linux, macOS and Windows on amd64 and arm64, and deb, rpm and apk packages for Linux. `checksums.txt` is signed with cosign, each archive has an SBOM, and each archive carries GitHub build provenance:
 
 ```sh
-gh attestation verify embargo_0.21.1_linux_amd64.tar.gz --repo nao1215/embargo
+gh attestation verify embargo_0.22.0_linux_amd64.tar.gz --repo nao1215/embargo
 ```
 
 The SLSA provenance in `multiple.intoto.jsonl` verifies with `slsa-verifier verify-artifact --provenance-path multiple.intoto.jsonl --source-uri github.com/nao1215/embargo --source-tag v0.22.0 <archive>`.
