@@ -285,23 +285,6 @@ func comparisonOrder(names ...string) []string {
 	return names
 }
 
-// comparisonBench is one named sub-benchmark.
-type comparisonBench struct {
-	run  func(*testing.B)
-	name string
-}
-
-// runComparisonCases runs cases in the order of the current measurement round.
-func runComparisonCases(b *testing.B, cases ...comparisonBench) {
-	b.Helper()
-	if os.Getenv(comparisonReverseEnv) == "1" {
-		slices.Reverse(cases)
-	}
-	for _, c := range cases {
-		b.Run(c.name, c.run)
-	}
-}
-
 func TestComparisonOrderAlternates(t *testing.T) {
 	t.Setenv(comparisonReverseEnv, "")
 	if got := comparisonOrder("a", "b", "c"); !slices.Equal(got, []string{"a", "b", "c"}) {
@@ -491,50 +474,58 @@ func BenchmarkComparisonText(b *testing.B) {
 	engine := godlpEngine(b)
 	scanner := embargo.NewScanner(embargo.WithKinds(embargo.KindEmail, embargo.KindPAN, embargo.KindIPAddr, embargo.KindJPPhone))
 	text := "email alice@example.com; credit card 4111111111111111; IP 192.0.2.1; phone 03-1234-5678"
-	runComparisonCases(b, comparisonBench{name: comparisonDLPName, run: func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			if _, _, err := engine.Deidentify(text); err != nil {
-				b.Fatal(err)
+	for _, name := range comparisonOrder(comparisonDLPName, comparisonEmbargoName) {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			// Each case keeps its own loop, so no branch runs while timed.
+			if name == comparisonEmbargoName {
+				for b.Loop() {
+					_ = embargo.Mask(text, scanner.ScanString(text))
+				}
+				return
 			}
-		}
-	}}, comparisonBench{name: comparisonEmbargoName, run: func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			_ = embargo.Mask(text, scanner.ScanString(text))
-		}
-	}})
+			for b.Loop() {
+				if _, _, err := engine.Deidentify(text); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
 
 func BenchmarkComparisonStruct(b *testing.B) {
 	value := comparisonUser{comparisonID, comparisonEmail, comparisonPassword, comparisonRecovery, 17}
 	copyMasker := comparisonMasker()
 	scanner := comparisonScanner()
-	runComparisonCases(b, comparisonBench{name: "go_mask", run: func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			safe, err := copyMasker.Mask(value)
-			if err != nil {
-				b.Fatal(err)
+	for _, name := range comparisonOrder("go_mask", comparisonEmbargoName) {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			// Each case keeps its own loop, so no branch runs while timed.
+			if name == comparisonEmbargoName {
+				for b.Loop() {
+					// #nosec G117 -- The benchmark deliberately encodes synthetic fields before masking them.
+					//nolint:musttag // Native exported field names are part of the comparison.
+					data, err := json.Marshal(value)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if _, err := scanner.MaskJSON(data); err != nil {
+						b.Fatal(err)
+					}
+				}
+				return
 			}
-			if _, err := json.Marshal(safe); err != nil {
-				b.Fatal(err)
+			for b.Loop() {
+				safe, err := copyMasker.Mask(value)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := json.Marshal(safe); err != nil {
+					b.Fatal(err)
+				}
 			}
-		}
-	}}, comparisonBench{name: comparisonEmbargoName, run: func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			// #nosec G117 -- The benchmark deliberately encodes synthetic fields before masking them.
-			//nolint:musttag // Native exported field names are part of the comparison.
-			data, err := json.Marshal(value)
-			if err != nil {
-				b.Fatal(err)
-			}
-			if _, err := scanner.MaskJSON(data); err != nil {
-				b.Fatal(err)
-			}
-		}
-	}})
+		})
+	}
 }
 
 type comparisonObservation struct {
