@@ -4,12 +4,12 @@ pkg: github.com/nao1215/embargo/tests
 cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
                    │   masq.txt   │             embargo.txt             │
                    │    sec/op    │   sec/op     vs base                │
-Comparison/flat       3.101µ ± 1%   1.206µ ± 1%  -61.12% (p=0.000 n=10)
-Comparison/nested     5.078µ ± 0%   2.330µ ± 1%  -54.12% (p=0.000 n=10)
-Comparison/map        5.432µ ± 1%   2.967µ ± 2%  -45.37% (p=0.000 n=10)
-Comparison/clean     2774.0n ± 1%   812.2n ± 1%  -70.72% (p=0.000 n=10)
-Comparison/large50   59.234µ ± 1%   9.759µ ± 2%  -83.53% (p=0.000 n=10)
-geomean               6.754µ        2.312µ       -65.77%
+Comparison/flat       3.054µ ± 3%   1.244µ ± 6%  -59.28% (p=0.000 n=10)
+Comparison/nested     5.024µ ± 4%   2.342µ ± 3%  -53.39% (p=0.000 n=10)
+Comparison/map        5.425µ ± 3%   3.013µ ± 5%  -44.46% (p=0.000 n=10)
+Comparison/clean     2768.5n ± 4%   843.0n ± 4%  -69.55% (p=0.000 n=10)
+Comparison/large50   60.661µ ± 4%   9.975µ ± 3%  -83.56% (p=0.000 n=10)
+geomean               6.746µ        2.364µ       -64.97%
 
                    │   masq.txt    │                embargo.txt                │
                    │     B/op      │     B/op      vs base                     │

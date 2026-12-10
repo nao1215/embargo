@@ -33,5 +33,13 @@ class MarkerTests(unittest.TestCase):
             with self.subTest(text=bad), self.assertRaises(ValueError):
                 docs.replace_block(bad, 'comparison', 'new\n')
 
+class RoundTests(unittest.TestCase):
+    def test_rounds_alternate_case_order(self):
+        rounds = [docs.round_env({'GOMAXPROCS': '1'}, i) for i in range(docs.ROUNDS)]
+        self.assertEqual(docs.ROUNDS, 10)
+        self.assertEqual([r.get('EMBARGO_COMPARISON_REVERSE', '') for r in rounds], ['', '1'] * 5)
+        self.assertTrue(all(r['GOMAXPROCS'] == '1' for r in rounds))
+        self.assertIn('-count=1', docs.COMMAND)
+
 if __name__ == '__main__':
     unittest.main()
