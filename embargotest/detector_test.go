@@ -335,6 +335,7 @@ func TestAllowedValuesIgnoreCaseOnlyWhereKindsDo(t *testing.T) {
 		{"EIP-55 address allowed by its lower-case form", strings.ToLower(checksummed), "payout " + checksummed, true},
 		{"lower-case address allowed by its EIP-55 form", checksummed, "payout " + strings.ToLower(checksummed), true},
 		{"email domain in another case", "alice@example.com", "user Alice@Example.COM", true},
+		{"email with the last letter of the alphabet in upper case", "zoe@example.com", "user ZOE@example.com", true},
 		{"IPv6 address in another case", "2001:db8::abcd", "peer 2001:DB8::ABCD", true},
 		{"IBAN in lower case", "DE89370400440532013000", "iban de89370400440532013000", true},
 		{"BIC in lower case", "DEUTDEFF", "bic deutdeff", true},
