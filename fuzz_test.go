@@ -438,7 +438,7 @@ func FuzzAdversarialBudgets(f *testing.F) {
 }
 
 func FuzzCredentialGrammar(f *testing.F) {
-	for _, value := range []string{"synthetic", `quote" slash\`, "Class@deadbeef", "long-path/component", redactionMarker, "(REDACTED", "***", "user=xxxxx"} {
+	for _, value := range []string{"synthetic", `quote" slash\`, "Class@deadbeef", "long-path/component", redactionMarker, "(REDACTED", "***", "user=xxxxx", "user-name=xxxxx", "map[user=xxxxx]"} {
 		f.Add(value, uint8(0))
 	}
 	f.Fuzz(func(t *testing.T, value string, form uint8) {
@@ -460,7 +460,7 @@ func FuzzCredentialGrammar(f *testing.F) {
 		text := key + "=" + string(raw)
 		masked := Mask(text, scanner.ScanString(text))
 		// A value another masker already wrote (REDACTED, ***, xxxxx, possibly
-		// labelled and bracketed) is left as it is; any other byte is masked.
+		// labeled and bracketed) is left as it is; any other byte is masked.
 		if value != "" && !strings.Contains(masked, redactionMarker) && !placeholderOnly(value) {
 			t.Fatal("quoted credential escaped masking")
 		}
@@ -470,7 +470,8 @@ func FuzzCredentialGrammar(f *testing.F) {
 // placeholderOnly reports whether value holds nothing a secret could be in:
 // only masking placeholders (the words REDACTED, FILTERED, MASKED and HIDDEN
 // in any case, runs of three or more '*', 'x' or 'X', the percent-encoded
-// [REDACTED]), identifiers used as name= or name: labels, and punctuation. It
+// [REDACTED]), names used as name= or name: labels, Go map[ containers, and
+// punctuation. It
 // is a looser model of what the credential detector treats as already
 // masked, so a value it accepts can still not carry a secret's letters or
 // digits.
@@ -485,6 +486,10 @@ func placeholderOnly(value string) bool {
 		}
 		if n := placeholderLabel(lower, at); n > 0 {
 			at += n
+			continue
+		}
+		if strings.HasPrefix(lower[at:], "map[") {
+			at += len("map[")
 			continue
 		}
 		if c := lower[at]; c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= utf8.RuneSelf {
@@ -520,14 +525,18 @@ func placeholderRun(lower string, at int) int {
 	return n
 }
 
-// placeholderLabel returns the length of an identifier followed by '=' or
-// ':' at lower[at], separator included, or 0.
+// placeholderLabel returns the length of a name followed by '=' or ':' at
+// lower[at], separator included, or 0. A name starts with a letter or '_'
+// and continues with identifier bytes, '-' or '.', as the detector reads it.
 func placeholderLabel(lower string, at int) int {
-	end := at
-	for end < len(lower) && isFuzzIdentifierByte(lower[end]) {
+	if c := lower[at]; c != '_' && (c < 'a' || c > 'z') {
+		return 0
+	}
+	end := at + 1
+	for end < len(lower) && (isFuzzIdentifierByte(lower[end]) || lower[end] == '-' || lower[end] == '.') {
 		end++
 	}
-	if end == at || end == len(lower) || lower[end] != '=' && lower[end] != ':' {
+	if end == len(lower) || lower[end] != '=' && lower[end] != ':' {
 		return 0
 	}
 	return end + 1 - at
