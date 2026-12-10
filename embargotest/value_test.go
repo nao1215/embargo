@@ -346,6 +346,8 @@ func TestCheckValueScansUnexportedFields(t *testing.T) {
 	}
 }
 
+type internalsLeaf int
+
 type internalsNode struct {
 	next    *internalsNode
 	convert func(int) (string, error)
@@ -368,11 +370,17 @@ func TestPrintedInternalsEndsOnCyclesAndDepth(t *testing.T) {
 	if mapped := printedInternals(self); !slices.Contains(mapped, "map[string]interface {}") || !slices.Contains(mapped, "uintptr") {
 		t.Errorf("map internals = %q", mapped)
 	}
-	var deep any = "end"
-	for range maxInternalsDepth + 2 {
-		deep = []any{deep}
+	// Each *any adds a pointer and an interface level, so 32 of them put the
+	// leaf at the last depth walked and a struct around them one past it.
+	var chain any = internalsLeaf(1)
+	for range maxInternalsDepth / 2 {
+		inner := chain
+		chain = &inner
 	}
-	if slices.Contains(printedInternals(deep), "string") {
+	if !slices.Contains(printedInternals(chain), "embargotest.internalsLeaf") {
+		t.Error("the walk stopped before its depth limit")
+	}
+	if slices.Contains(printedInternals(struct{ v any }{chain}), "embargotest.internalsLeaf") {
 		t.Error("the walk went past its depth limit")
 	}
 	if !slices.IsSortedFunc(internals, func(a, b string) int { return len(b) - len(a) }) {
