@@ -48,7 +48,9 @@ import (
 // Guard passes -test.v=true to the child to observe framing. Without -test.v
 // on the command line, the === RUN, === PAUSE, === CONT, === NAME, --- PASS
 // and --- SKIP lines this adds are dropped before replay and do not count
-// toward the limit; --- FAIL lines stay. Test names in the framing are scanned
+// toward the limit; --- FAIL lines stay. The t.Log output of tests that pass or
+// skip is still checked but, as go test does without -v, not replayed, unless
+// a line of it was withheld. Test names in the framing are scanned
 // like any output, so a subtest named after a fixture email or card number
 // fails the package: allow the value with WithAllowedValues or use a neutral
 // name. Explicit -test.v=false suppresses passing t.Log output; test2json
@@ -211,6 +213,7 @@ type guardCapture struct {
 	spans        []guardSpan
 	stderrWrites []guardWrite
 	data         [2][]byte
+	logs         guardLogs
 	mu           sync.Mutex
 	retained     int64
 	maxBytes     int64

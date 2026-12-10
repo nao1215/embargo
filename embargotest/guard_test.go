@@ -111,6 +111,12 @@ func testGuardArguments(t *testing.T, binary string) {
 			if bytes.Contains(out, []byte("=== RUN")) != tc.framing {
 				t.Errorf("framing kept = %v, want %v: %s", !tc.framing, tc.framing, out)
 			}
+			// go test prints the t.Log output of passing tests only with -v.
+			for _, logged := range []string{"safe output", "second safe line", "parallel output"} {
+				if bytes.Contains(out, []byte(logged)) != tc.framing {
+					t.Errorf("passing log %q shown = %v, want %v: %s", logged, !tc.framing, tc.framing, out)
+				}
+			}
 			if tc.arg == "-test.v=test2json" && !bytes.Contains(out, []byte{0x16}) {
 				t.Error("test2json framing was lost")
 			}
