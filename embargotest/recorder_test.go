@@ -49,7 +49,7 @@ func TestRecorderDefaults(t *testing.T) {
 	t.Parallel()
 	p := &probeTB{TB: t}
 	r := New(p, nil)
-	if len(r.Canary()) != 32 || r.policy.maxBytes != 1<<20 || r.policy.timeout != 5*time.Second || maxSinks != 16 || childWaitDelay != 250*time.Millisecond {
+	if len(r.Canary()) != 32 || r.policy.maxBytes != 1<<20 || r.policy.timeout != 5*time.Second || maxSinks != 64 || childWaitDelay != 250*time.Millisecond {
 		t.Fatal("defaults changed")
 	}
 	c := r.Canary()
@@ -235,7 +235,7 @@ func TestRecorderExactBoundaries(t *testing.T) {
 		p := &probeTB{TB: t}
 		r := New(p)
 		r.Expect(name, func([]byte) bool { return true })
-		if !r.failed {
+		if r.problems == 0 {
 			t.Fatal("invalid expectation name accepted")
 		}
 		r.Check()
@@ -243,17 +243,17 @@ func TestRecorderExactBoundaries(t *testing.T) {
 	}
 }
 
-func TestSeventeenthSinkRejectedWithExpectations(t *testing.T) {
+func TestSinkPastTheLimitRejectedWithExpectations(t *testing.T) {
 	t.Parallel()
 	p := &probeTB{TB: t}
 	r := New(p)
-	for i := range 17 {
+	for i := range maxSinks + 1 {
 		name := strconv.Itoa(i)
 		write(t, r, name, []byte("ok"))
 		r.Expect(name, func(b []byte) bool { return string(b) == "ok" })
 	}
 	if r.Check() {
-		t.Fatal("seventeenth sink accepted")
+		t.Fatal("a sink past the limit was accepted")
 	}
 	p.finish()
 }
@@ -301,7 +301,7 @@ func TestRecorderReportsFixedReasonsOnce(t *testing.T) {
 
 // Fixed Check reasons shared by the recorder tests.
 const (
-	unmetExpectation = "embargotest: a content expectation was not met"
+	unmetExpectation = "embargotest: content expectation not met: logs"
 	noExpectation    = "embargotest: no output or no content expectation was registered"
 )
 
@@ -314,7 +314,7 @@ func TestRecorderExpectationWithoutSink(t *testing.T) {
 		t.Fatal("an expectation without any sink was accepted")
 	}
 	p.finish()
-	want := []string{noExpectation, unmetExpectation}
+	want := []string{noExpectation, "embargotest: an expectation names a sink with no output: logs"}
 	if !slices.Equal(p.messages, want) {
 		t.Fatalf("messages = %q, want %q", p.messages, want)
 	}
@@ -359,7 +359,7 @@ func TestQuintRecorderReplay(t *testing.T) {
 			default:
 				t.Fatal("unknown model operation")
 			}
-			if recorder.retained != int64(state.Size) || recorder.checked != state.Checked || recorder.failed != state.Failed || recorder.reported != state.Reported || (probe.errors > 0) != (state.Errors > 0) {
+			if recorder.retained != int64(state.Size) || recorder.checked != state.Checked || (recorder.problems != 0) != state.Failed || recorder.reported != state.Reported || (probe.errors > 0) != (state.Errors > 0) {
 				t.Fatalf("state mismatch after %s: model=%+v", state.Op, state)
 			}
 			for _, w := range []int{0, 1} {
@@ -436,4 +436,59 @@ func TestRecorderRejectsRegistrationDuringValidation(t *testing.T) {
 		t.Fatal("registration race was not rejected")
 	}
 	p.finish()
+}
+
+func TestRecorderCheckNamesTheCause(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		setup func(r *Recorder)
+		opts  []Option
+		want  []string
+	}{
+		{"validator returns false", func(r *Recorder) {
+			write(t, r, "app.log", []byte("order accepted"))
+			write(t, r, "audit.log", []byte("order"))
+			r.Expect("app.log", func([]byte) bool { return true })
+			r.Expect("audit.log", func([]byte) bool { return false })
+		}, nil, []string{"embargotest: content expectation not met: audit.log"}},
+		{"expectation names a sink nobody wrote", func(r *Recorder) {
+			write(t, r, "app.log", []byte("order accepted"))
+			r.Expect("app-log", func([]byte) bool { return true })
+		}, nil, []string{"embargotest: an expectation names a sink with no output: app-log"}},
+		{"output over the byte limit", func(r *Recorder) {
+			write(t, r, "app.log", []byte("order 42 accepted by the service"))
+			r.Expect("app.log", func([]byte) bool { return true })
+		}, []Option{WithMaxBytes(10)}, []string{"embargotest: observation incomplete: output exceeded WithMaxBytes (10 bytes)"}},
+		{"too many sinks", func(r *Recorder) {
+			for i := range maxSinks + 1 {
+				write(t, r, "sink"+strconv.Itoa(i), []byte("x"))
+			}
+			r.Expect("sink0", func([]byte) bool { return true })
+		}, nil, []string{"embargotest: observation incomplete: more than " + strconv.Itoa(maxSinks) + " sinks"}},
+		{"empty sink name", func(r *Recorder) {
+			write(t, r, "app.log", []byte("ok"))
+			_, _ = r.Writer("").Write([]byte("ok")) //nolint:errcheck // The invalid name is the behavior under test.
+			r.Expect("app.log", func([]byte) bool { return true })
+		}, nil, []string{"embargotest: observation incomplete: an empty or over 128-byte sink name, or a nil validator"}},
+		{"HTTP name used twice", func(r *Recorder) {
+			r.HTTP("api").WriteHeader(204)
+			r.HTTP("api").WriteHeader(204)
+			r.Expect("api/status", func([]byte) bool { return true })
+		}, nil, []string{"embargotest: observation incomplete: HTTP name used twice: api"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p, tc.opts...)
+			tc.setup(r)
+			if r.Check() {
+				t.Fatal("Check passed")
+			}
+			p.finish()
+			if !slices.Equal(p.messages, tc.want) {
+				t.Errorf("messages = %q, want %q", p.messages, tc.want)
+			}
+		})
+	}
 }

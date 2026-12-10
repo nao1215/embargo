@@ -2,6 +2,9 @@ package embargotest
 
 import (
 	"io"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,7 +16,7 @@ const (
 	defaultCanary         = "embargo-fake-secret-0123456789ab"
 	defaultMaxBytes int64 = 1 << 20
 	defaultTimeout        = 5 * time.Second
-	maxSinks              = 16
+	maxSinks              = 64
 	maxNameBytes          = 128
 	childWaitDelay        = 250 * time.Millisecond
 )
@@ -28,13 +31,15 @@ type Recorder struct {
 	sinks         map[string]*stream
 	expectations  []expectation
 	responses     []*response
+	// httpReused holds HTTP names passed twice, reported by Check.
+	httpReused    []string
 	retained      int64
 	running       int
 	mu            sync.Mutex
+	problems      problem
 	scannerFailed bool
 	detected      bool
 	checked       bool
-	failed        bool
 	reported      bool
 	leaked        bool
 }
@@ -126,23 +131,23 @@ func (o timeoutOption) apply(p *policy) bool {
 }
 
 // New creates a Recorder with a public 32-byte fake canary, 1 MiB total retained
-// output, a 5 second run limit, 16 sinks and 250 ms child WaitDelay. Nil options
+// output, a 5 second run limit, 64 sinks and 250 ms child WaitDelay. Nil options
 // do nothing. The default scanner omits unlabelled entropy tokens; use WithScanner to choose kinds. Invalid options fail the test and leave Check unable to succeed.
 func New(tb testing.TB, opts ...Option) *Recorder {
 	tb.Helper()
-	r := &Recorder{policy: newPolicy(defaultTimeout, opts), detected: false, scannerFailed: false, responses: nil, mu: sync.Mutex{}, retained: 0, expectations: nil, checked: false, failed: false, reported: false, leaked: false, running: 0, metadataKinds: map[embargo.Kind]bool{}, tb: tb, sinks: make(map[string]*stream)}
-	r.failed = r.policy.invalid
-	if r.failed {
+	r := &Recorder{policy: newPolicy(defaultTimeout, opts), detected: false, scannerFailed: false, responses: nil, mu: sync.Mutex{}, retained: 0, expectations: nil, checked: false, problems: 0, httpReused: nil, reported: false, leaked: false, running: 0, metadataKinds: map[embargo.Kind]bool{}, tb: tb, sinks: make(map[string]*stream)}
+	if r.policy.invalid {
+		r.problems |= problemInvalidOptions
 		tb.Error("embargotest: invalid options")
 	}
 	tb.Cleanup(func() {
 		r.mu.Lock()
 		for _, response := range r.responses {
 			if response.trailersChanged() {
-				r.failed = true
+				r.problems |= problemTrailers
 			}
 		}
-		checked, running, late := r.checked, r.running != 0, r.failed && !r.reported
+		checked, running, late := r.checked, r.running != 0, r.problems != 0 && !r.reported
 		r.mu.Unlock()
 		switch {
 		case !checked:
@@ -169,15 +174,19 @@ func (r *Recorder) Writer(name string) io.Writer {
 }
 
 func (r *Recorder) writer(name string) *stream {
-	if r.checked || name == "" || len(name) > maxNameBytes {
-		r.failed = true
+	switch {
+	case r.checked:
+		r.problems |= problemLate
+		return &stream{recorder: r}
+	case name == "" || len(name) > maxNameBytes:
+		r.problems |= problemInvalidName
 		return &stream{recorder: r}
 	}
 	if s, ok := r.sinks[name]; ok {
 		return s
 	}
 	if len(r.sinks) >= maxSinks {
-		r.failed = true
+		r.problems |= problemSinkLimit
 		return &stream{recorder: r}
 	}
 	s := &stream{recorder: r}
@@ -191,7 +200,7 @@ func (s *stream) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.checked {
-		r.failed = true
+		r.problems |= problemLate
 		return len(p), nil
 	}
 	return r.capture(s, p), nil
@@ -203,7 +212,7 @@ func (r *Recorder) capture(s *stream, p []byte) int {
 	keep := len(p)
 	if int64(keep) > remaining {
 		keep = int(remaining)
-		r.failed = true
+		r.problems |= problemTruncated
 	}
 	s.data = append(s.data, p[:keep]...)
 	r.retained += int64(keep)
@@ -216,8 +225,12 @@ func (r *Recorder) capture(s *stream, p []byte) int {
 func (r *Recorder) Expect(name string, validate func([]byte) bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.checked || validate == nil || name == "" || len(name) > maxNameBytes {
-		r.failed = true
+	if r.checked {
+		r.problems |= problemLate
+		return
+	}
+	if validate == nil || name == "" || len(name) > maxNameBytes {
+		r.problems |= problemInvalidName
 		return
 	}
 	r.expectations = append(r.expectations, expectation{name: name, validate: validate})
@@ -236,7 +249,7 @@ func (r *Recorder) Check() bool {
 	r.mu.Lock()
 	for _, response := range r.responses {
 		if response.trailersChanged() {
-			r.failed = true
+			r.problems |= problemTrailers
 		}
 		response.finalize()
 	}
@@ -248,9 +261,7 @@ func (r *Recorder) Check() bool {
 	for _, response := range r.responses {
 		interim = append(interim, append([]byte(nil), response.interim.data...))
 	}
-	if r.failed {
-		reasons = append(reasons, "observation incomplete: invalid use, truncated output, or a canceled or failed Run")
-	}
+	reasons = append(reasons, r.problemReasons()...)
 	if r.running != 0 {
 		reasons = append(reasons, "a Run is still active")
 	}
@@ -267,9 +278,7 @@ func (r *Recorder) Check() bool {
 	detected, scannerFailed := r.detected, r.scannerFailed
 	r.mu.Unlock()
 	reasons = append(reasons, r.contentReasons(captures, interim, leaked, detected, scannerFailed)...)
-	if !expectationsMet(captures, expectations) {
-		reasons = append(reasons, "a content expectation was not met")
-	}
+	reasons = append(reasons, r.expectationReasons(captures, expectations)...)
 
 	valid, reasons := r.finishCheck(reasons)
 	for _, reason := range reasons {
@@ -287,23 +296,43 @@ func validate(f func([]byte) bool, data []byte) (valid bool) {
 	return f(data)
 }
 
-func expectationsMet(captures map[string][]byte, expectations []expectation) bool {
+// expectationReasons runs every validator and names, through the printable
+// sink rule, the sinks whose validator failed and the names that no Writer,
+// HTTP or Run created, which is usually a typo.
+func (r *Recorder) expectationReasons(captures map[string][]byte, expectations []expectation) []string {
+	var unmet, missing []string
 	for _, e := range expectations {
 		data, exists := captures[e.name]
-		if !exists || !validate(e.validate, append([]byte(nil), data...)) {
-			return false
+		switch {
+		case !exists:
+			missing = append(missing, r.policy.printableSinkName(e.name))
+		case !validate(e.validate, append([]byte(nil), data...)):
+			unmet = append(unmet, r.policy.printableSinkName(e.name))
 		}
 	}
-	return true
+	var reasons []string
+	if len(missing) > 0 {
+		reasons = append(reasons, "an expectation names a sink with no output: "+sortedNames(missing))
+	}
+	if len(unmet) > 0 {
+		reasons = append(reasons, "content expectation not met: "+sortedNames(unmet))
+	}
+	return reasons
+}
+
+// sortedNames joins names in sorted order without repeats.
+func sortedNames(names []string) string {
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), ", ")
 }
 
 // finishCheck reconciles observations with writes or registration during validation.
 func (r *Recorder) finishCheck(reasons []string) (valid bool, failures []string) {
 	r.mu.Lock()
 	if len(reasons) > 0 {
-		r.failed = true
+		r.problems |= problemReported
 	}
-	valid = !r.failed
+	valid = r.problems == 0
 	if !valid && len(reasons) == 0 {
 		reasons = append(reasons, "observation incomplete: output or registration changed during Check")
 	}
@@ -320,4 +349,56 @@ func (r *Recorder) copyCaptures(captures map[string][]byte) bool {
 		observed = observed || len(s.data) > 0
 	}
 	return observed
+}
+
+// problem records why an observation is incomplete. Each bit has one fixed
+// message, so a failure says what went wrong without repeating captured bytes.
+type problem uint16
+
+const (
+	problemInvalidOptions problem = 1 << iota
+	problemInvalidName
+	problemSinkLimit
+	problemHTTPLimit
+	problemHTTPReused
+	problemTruncated
+	problemHeaderEncoding
+	problemTrailers
+	problemRun
+	problemLate
+	// problemReported marks a Check that failed for a reported reason, so
+	// cleanup does not report the same failure as a late change.
+	problemReported
+)
+
+// problemReasons renders the recorded problems while the caller holds mu.
+func (r *Recorder) problemReasons() []string {
+	messages := []struct {
+		text string
+		bit  problem
+	}{
+		{"invalid options", problemInvalidOptions},
+		{"an empty or over 128-byte sink name, or a nil validator", problemInvalidName},
+		{"more than " + strconv.Itoa(maxSinks) + " sinks", problemSinkLimit},
+		{"more than " + strconv.Itoa(maxSinks/httpSinks) + " HTTP responses", problemHTTPLimit},
+		{"output exceeded WithMaxBytes (" + strconv.FormatInt(r.policy.maxBytes, 10) + " bytes)", problemTruncated},
+		{"HTTP headers could not be encoded", problemHeaderEncoding},
+		{"HTTP trailers changed after they were recorded", problemTrailers},
+		{"a Run did not complete; its returned error says why", problemRun},
+		{"output or registration after Check", problemLate},
+	}
+	var reasons []string
+	for _, m := range messages {
+		if r.problems&m.bit != 0 {
+			reasons = append(reasons, "observation incomplete: "+m.text)
+		}
+	}
+	if r.problems&problemHTTPReused != 0 {
+		names := make([]string, 0, len(r.httpReused))
+		for _, name := range r.httpReused {
+			names = append(names, r.policy.printableSinkName(name))
+		}
+		reasons = append(reasons, "observation incomplete: HTTP name used twice: "+sortedNames(names))
+	}
+	return reasons
 }

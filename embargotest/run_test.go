@@ -16,11 +16,14 @@ import (
 	"time"
 )
 
-const pipeFixtureOS = "linux"
+const (
+	pipeFixtureOS   = "linux"
+	childSafeHelper = "TestChildSafe"
+)
 
 func TestChildSafe(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("EMBARGO_TEST_CHILD") != "TestChildSafe" {
+	if os.Getenv("EMBARGO_TEST_CHILD") != childSafeHelper {
 		return
 	}
 	if os.Getenv("EMBARGO_PARENT_SECRET") != "" {
@@ -226,10 +229,10 @@ func TestPipeTransfer(t *testing.T) {
 }
 
 // transferStdout sends a duplicate of this process's stdout to the supervising
-// test over pipe.sock in the working directory.
+// test over pipe.sock in the child's temporary directory.
 func transferStdout(t *testing.T) {
 	t.Helper()
-	connection, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: "pipe.sock", Net: "unix"})
+	connection, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: filepath.Join(os.TempDir(), "pipe.sock"), Net: "unix"})
 	if err != nil {
 		t.Fatal("fixture connection failed")
 	}
@@ -387,5 +390,59 @@ func TestChildSystemRoot(t *testing.T) {
 	//nolint:forbidigo // The isolated child deliberately emits the observed result.
 	if _, err := fmt.Println("system root retained"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestChildEnvironmentProtocol(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("EMBARGO_TEST_CHILD") != "TestChildEnvironmentProtocol" {
+		return
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Stat(filepath.Join("testdata", "guard-failure.golden"))
+	//nolint:forbidigo // The isolated child deliberately emits the observed environment.
+	if _, err := fmt.Printf("guard=%s testdata=%t gorace=%s gocoverdir=%t tmp=%t\n", os.Getenv("EMBARGO_PACKAGE_GUARD"), statErr == nil, os.Getenv("GORACE"), os.Getenv("GOCOVERDIR") != "", os.TempDir() != wd); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunChildEnvironment(t *testing.T) {
+	coverDir := t.TempDir()
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	t.Setenv("GOCOVERDIR", coverDir)
+	r := New(t)
+	r.Expect("stdout", func(data []byte) bool {
+		return bytes.Contains(data, []byte("guard=child testdata=true gorace=atexit_sleep_ms=0 gocoverdir=true tmp=true\n"))
+	})
+	if err := r.Run(t.Context(), "TestChildEnvironmentProtocol", 0); err != nil {
+		t.Fatal(err)
+	}
+	r.Check()
+}
+
+func TestRunFailureMessages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, helper, want string
+		exit               int
+	}{
+		{"helper that does not exist", "TestChildAbsent", "embargotest: helper TestChildAbsent did not run", 0},
+		{"unexpected exit code", childSafeHelper, "embargotest: child exited with code 0, want 3", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p)
+			r.Expect("stdout", func([]byte) bool { return true })
+			err := r.Run(t.Context(), tc.helper, tc.exit)
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("Run(%s, %d) error = %v, want %q", tc.helper, tc.exit, err, tc.want)
+			}
+			r.Check()
+			p.finish()
+		})
 	}
 }

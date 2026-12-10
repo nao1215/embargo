@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -267,8 +269,8 @@ func TestHTTPMetadataExactRemainingBudget(t *testing.T) {
 			r.policy.maxBytes, r.retained = 64, 64-remaining
 			w := &response{recorder: r}
 			got := w.snapshot(header, func(string) bool { return true })
-			if r.failed != (remaining < cost) {
-				t.Fatalf("remaining %d, cost %d: failed=%v", remaining, cost, r.failed)
+			if (r.problems != 0) != (remaining < cost) {
+				t.Fatalf("remaining %d, cost %d: failed=%v", remaining, cost, r.problems != 0)
 			}
 			if remaining >= cost && !reflect.DeepEqual(got, header) {
 				t.Fatal("metadata fitting exactly in the remaining budget was lost")
@@ -375,5 +377,38 @@ func TestHTTPRedirectWithEscapedCanaryIsALeak(t *testing.T) {
 	p.finish()
 	if len(p.messages) == 0 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers, observed HTTP headers" {
 		t.Fatalf("messages = %q", p.messages)
+	}
+}
+
+func TestHTTPResponsesPerRecorder(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		want      []string
+		responses int
+	}{
+		{"a table of five handler cases", nil, 5},
+		{responses: maxSinks/httpSinks + 1, name: "one response past the limit", want: []string{"embargotest: observation incomplete: more than 16 HTTP responses", "embargotest: an expectation names a sink with no output: case16/body"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p)
+			for i := range tc.responses {
+				name := "case" + strconv.Itoa(i)
+				w := r.HTTP(name)
+				if _, err := io.WriteString(w, "ok"); err != nil {
+					t.Fatal(err)
+				}
+				r.Expect(name+"/body", func(b []byte) bool { return string(b) == "ok" })
+			}
+			if got := r.Check(); got != (tc.want == nil) {
+				t.Errorf("Check() = %v with %d responses", got, tc.responses)
+			}
+			p.finish()
+			if !slices.Equal(p.messages, tc.want) {
+				t.Errorf("messages = %q, want %q", p.messages, tc.want)
+			}
+		})
 	}
 }

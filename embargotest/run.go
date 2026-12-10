@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"flag"
 	"io"
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -31,7 +33,7 @@ func (r *Recorder) run(ctx context.Context, executable, helper string, wantExit 
 	}
 	r.mu.Lock()
 	if r.checked || r.running != 0 {
-		r.failed = true
+		r.problems |= problemRun
 		r.mu.Unlock()
 		return errors.New("embargotest: child execution unavailable")
 	}
@@ -64,8 +66,13 @@ func (r *Recorder) run(ctx context.Context, executable, helper string, wantExit 
 	r.mu.Lock()
 	started := bytes.Contains(stdout.data[start:], []byte("=== RUN   "+helper+"\n"))
 	r.mu.Unlock()
-	if !started || cmd.ProcessState.ExitCode() != wantExit {
-		return r.runFailure("embargotest: child execution mismatch")
+	if !started {
+		// helper passed validHelper, so it holds only ASCII letters, digits and _.
+		return r.runFailure("embargotest: helper " + helper + " did not run")
+	}
+	if code := cmd.ProcessState.ExitCode(); code != wantExit {
+		// An exit code is a number chosen by the child; it cannot carry output.
+		return r.runFailure("embargotest: child exited with code " + strconv.Itoa(code) + ", want " + strconv.Itoa(wantExit))
 	}
 	return nil
 }
@@ -120,19 +127,35 @@ func validHelper(name string) bool {
 	}
 	return true
 }
-func (r *Recorder) markFailed()                     { r.mu.Lock(); r.failed = true; r.mu.Unlock() }
+
+func (r *Recorder) markFailed()                     { r.mu.Lock(); r.problems |= problemRun; r.mu.Unlock() }
 func (r *Recorder) runFailure(message string) error { r.markFailed(); return errors.New(message) }
 
 // childCommand configures isolation and complete-output observers before execution.
 func (r *Recorder) childCommand(ctx context.Context, executable, helper string, stdout, stderr *stream) (cmd *exec.Cmd, stdoutCopy, stderrCopy *childOutput) {
 	// The executable comes from os.Executable; the helper is an escaped test name.
 	cmd = exec.CommandContext(ctx, executable, "-test.run=^"+regexp.QuoteMeta(helper)+"$", "-test.v", "-test.count=1") // #nosec G204 -- current test executable, never a shell command.
-	cmd.Env = []string{"EMBARGO_TEST_CHILD=" + helper, "EMBARGO_TEST_CANARY=" + base64.StdEncoding.EncodeToString(r.policy.canary)}
-	if systemRoot := os.Getenv("SystemRoot"); systemRoot != "" {
-		cmd.Env = append(cmd.Env, "SystemRoot="+systemRoot)
+	// A package Guard in TestMain must not supervise the helper again: the
+	// Recorder checks this output with its own options.
+	cmd.Env = []string{"EMBARGO_TEST_CHILD=" + helper, "EMBARGO_TEST_CANARY=" + base64.StdEncoding.EncodeToString(r.policy.canary), "EMBARGO_PACKAGE_GUARD=child"}
+	// Toolchain settings, not application environment: Windows needs
+	// SystemRoot, -race honors GORACE and -cover writes to GOCOVERDIR.
+	for _, name := range []string{"SystemRoot", "GORACE", "GOCOVERDIR"} {
+		if value := os.Getenv(name); value != "" {
+			cmd.Env = append(cmd.Env, name+"="+value)
+		}
 	}
-	cmd.Dir = r.tb.TempDir()
-	cmd.Env = append(cmd.Env, "TMPDIR="+cmd.Dir, "TMP="+cmd.Dir, "TEMP="+cmd.Dir)
+	if coverDir := flag.Lookup("test.gocoverdir"); coverDir != nil && coverDir.Value.String() != "" {
+		cmd.Args = append(cmd.Args, "-test.gocoverdir="+coverDir.Value.String())
+	}
+	// The helper starts in the package directory, as go test starts the
+	// parent, so it reads testdata/ by relative path; temporary files go to
+	// a directory removed with the test.
+	if wd, err := os.Getwd(); err == nil {
+		cmd.Dir = wd
+	}
+	temp := r.tb.TempDir()
+	cmd.Env = append(cmd.Env, "TMPDIR="+temp, "TMP="+temp, "TEMP="+temp)
 	stdoutCopy, stderrCopy = &childOutput{stream: stdout}, &childOutput{stream: stderr}
 	cmd.Stdout, cmd.Stderr = stdoutCopy, stderrCopy
 	cmd.Cancel = func() error { return cmd.Process.Kill() }
