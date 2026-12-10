@@ -82,7 +82,12 @@ func guardCheckStream(capture *guardCapture, i int, policy *policy, cut bool) gu
 		return result
 	}
 	if i == 0 && !result.whole {
-		result.data = guardHide(data, result.data, capture.logs.hidden)
+		// Dropping lines can join context a detector reads across them, so the
+		// shorter replay is used only when it is checked clean as well.
+		hidden := guardHide(data, result.data, capture.logs.hidden)
+		if leaks, failed := guardLeaks(hidden, policy); !failed && len(leaks) == 0 {
+			result.data = hidden
+		}
 	}
 	if unfinished {
 		result.data = append(slices.Clip(result.data), guardCutMarker...)

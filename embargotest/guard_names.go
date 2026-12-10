@@ -219,10 +219,15 @@ func guardFrame(line []byte) (op guardFrameOp, name string) {
 			return frame.op, string(rest)
 		}
 	}
+	indent := len(text)
 	text = bytes.TrimLeft(text, " \t")
+	indent -= len(text)
 	for _, frame := range []guardFramePrefix{{"--- PASS: ", guardFrameDone}, {"--- SKIP: ", guardFrameDone}, {"--- FAIL: ", guardFrameFail}} {
-		if rest, ok := bytes.CutPrefix(text, []byte(frame.prefix)); ok {
-			test, _, _ := bytes.Cut(rest, []byte(" ("))
+		rest, ok := bytes.CutPrefix(text, []byte(frame.prefix))
+		test, _, _ := bytes.Cut(rest, []byte(" ("))
+		// A result is indented four spaces per subtest level, so a deeper line,
+		// such as a t.Log continuation of the same test, is output.
+		if ok && indent <= 4*bytes.Count(test, []byte("/")) {
 			return frame.op, string(test)
 		}
 	}
@@ -257,7 +262,7 @@ func (c *guardCapture) endLine(tail []byte) {
 	if op != guardNoFrame && !c.overflow {
 		c.frame(op, name)
 	}
-	if c.strip && op == guardNoFrame {
+	if c.strip && op == guardNoFrame && !c.overflow {
 		c.logs.line(line, c.lineStart, len(c.data[0]))
 	}
 	c.lineStart = len(c.data[0])

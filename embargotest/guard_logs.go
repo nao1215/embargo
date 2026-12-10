@@ -38,11 +38,14 @@ func (l *guardLogs) line(line []byte, start, end int) {
 }
 
 // guardLogHeader reports whether line begins a t.Log message in -test.v
-// output: four spaces, a file name ending in .go, a line number and ": ".
+// output: four spaces, a file name ending in .go, a line number and ": ". The
+// file name has no spaces unless it is an absolute path, which -test.fullpath
+// prints and which may sit in a directory with spaces.
 func guardLogHeader(line []byte) bool {
 	rest, indented := bytes.CutPrefix(line, []byte("    "))
 	file, after, found := bytes.Cut(rest, []byte(".go:"))
-	if !indented || !found || len(file) == 0 || bytes.ContainsAny(file, " \t") {
+	absolute := bytes.HasPrefix(file, []byte("/")) || (len(file) > 2 && file[1] == ':' && (file[2] == '\\' || file[2] == '/'))
+	if !indented || !found || len(file) == 0 || file[0] == ' ' || file[0] == '\t' || (!absolute && bytes.ContainsAny(file, " \t")) {
 		return false
 	}
 	digits := len(after) - len(bytes.TrimLeft(after, "0123456789"))

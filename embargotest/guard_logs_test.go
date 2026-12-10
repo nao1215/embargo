@@ -65,3 +65,34 @@ func TestGuardHide(t *testing.T) {
 		t.Errorf("guardHide on a replay of another shape = %q", got)
 	}
 }
+
+func TestGuardLogHeaderFullPath(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		line string
+		want bool
+	}{
+		{"    /tmp/dir with spaces/probe_test.go:6: safe\n", true},
+		{`    C:\dir with spaces\probe_test.go:6: safe` + "\n", true},
+		{"    some words then probe_test.go:6: text\n", false},
+		{"     /tmp/extra indent_test.go:6: text\n", false},
+	} {
+		if got := guardLogHeader([]byte(tc.line)); got != tc.want {
+			t.Errorf("guardLogHeader(%q) = %v, want %v", tc.line, got, tc.want)
+		}
+	}
+}
+
+func TestGuardCaptureStopsRecordingLogsAtOverflow(t *testing.T) {
+	t.Parallel()
+	capture := &guardCapture{policy: guardPolicy(nil), maxBytes: 64, strip: true}
+	stdout := &guardStream{capture: capture, index: 0}
+	for _, line := range []string{"=== RUN   TestF\n", "    a_test.go:1: kept\n", "    a_test.go:2: past the limit, long enough\n", "    a_test.go:3: dropped\n"} {
+		if _, err := stdout.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(capture.logs.pending["TestF"]); got != 1 || !capture.overflow {
+		t.Fatalf("pending ranges %d, overflow %v; want 1 and true", got, capture.overflow)
+	}
+}

@@ -331,3 +331,23 @@ func TestGuardStrippedFrameDoesNotReachTheLimit(t *testing.T) {
 		t.Errorf("overflow %v, retained %d, data %q; want the 110 ordinary bytes only", capture.overflow, capture.retained, capture.data[0])
 	}
 }
+
+func TestGuardFrameIndentFollowsNesting(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		line string
+		op   guardFrameOp
+	}{
+		{"--- PASS: TestF (0.00s)\n", guardFrameDone},
+		{"    --- PASS: TestF/sub (0.00s)\n", guardFrameDone},
+		{"        --- FAIL: TestF/sub/leaf (0.00s)\n", guardFrameFail},
+		{"    --- SKIP: TestF/a/b (0.00s)\n", guardFrameDone},
+		// A t.Log continuation of a top-level test is indented by eight spaces.
+		{"        --- PASS: TestF (0.00s)\n", guardNoFrame},
+		{"        --- PASS: TestF/sub (0.00s)\n", guardNoFrame},
+	} {
+		if op, _ := guardFrame([]byte(tc.line)); op != tc.op {
+			t.Errorf("guardFrame(%q) = %v, want %v", tc.line, op, tc.op)
+		}
+	}
+}
