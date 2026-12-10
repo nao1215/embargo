@@ -8,7 +8,7 @@ description: Install the embargo library, its logger adapters and the embargo co
 Go 1.26.11 or later. The root module has no requirements outside the standard library, and `embargotest` is part of it.
 
 ```sh
-go get github.com/nao1215/embargo@v0.22.0
+go get github.com/nao1215/embargo@v0.23.0
 ```
 
 ## Logger and SDK adapters
@@ -16,12 +16,12 @@ go get github.com/nao1215/embargo@v0.22.0
 Each adapter is its own module, so an application downloads only the SDK it uses. Install the one for your logger or SDK:
 
 ```sh
-go get github.com/nao1215/embargo/adapters/zap@v0.22.0
-go get github.com/nao1215/embargo/adapters/zerolog@v0.22.0
-go get github.com/nao1215/embargo/adapters/logrus@v0.22.0
-go get github.com/nao1215/embargo/adapters/grpc@v0.22.0
-go get github.com/nao1215/embargo/adapters/otel@v0.22.0
-go get github.com/nao1215/embargo/adapters/sentry@v0.22.0
+go get github.com/nao1215/embargo/adapters/zap@v0.23.0
+go get github.com/nao1215/embargo/adapters/zerolog@v0.23.0
+go get github.com/nao1215/embargo/adapters/logrus@v0.23.0
+go get github.com/nao1215/embargo/adapters/grpc@v0.23.0
+go get github.com/nao1215/embargo/adapters/otel@v0.23.0
+go get github.com/nao1215/embargo/adapters/sentry@v0.23.0
 ```
 
 Adapter tags have the form `adapters/<name>/vX.Y.Z`, and each one requires the root release of the same version. Upgrade the root and every adapter together. The HTTP access log handler is in the root module and needs no adapter.
@@ -29,7 +29,7 @@ Adapter tags have the form `adapters/<name>/vX.Y.Z`, and each one requires the r
 ## Command
 
 ```sh
-go install github.com/nao1215/embargo/cmd/embargo@v0.22.0
+go install github.com/nao1215/embargo/cmd/embargo@v0.23.0
 ```
 
 On Arch Linux, [`embargo-bin`](https://aur.archlinux.org/packages/embargo-bin) in the AUR installs the release binary with an AUR helper such as [yay](https://github.com/Jguer/yay). It is maintained by [Dominiquini](https://github.com/Dominiquini), not by this project:
@@ -51,7 +51,7 @@ scoop install embargo
 [Releases](https://github.com/nao1215/embargo/releases) also have archives for Linux, macOS and Windows on amd64 and arm64, and deb, rpm and apk packages for Linux. `checksums.txt` is signed with cosign, each archive has an SBOM, and each archive carries GitHub build provenance:
 
 ```sh
-gh attestation verify embargo_0.22.0_linux_amd64.tar.gz --repo nao1215/embargo
+gh attestation verify embargo_0.23.0_linux_amd64.tar.gz --repo nao1215/embargo
 ```
 
-The SLSA provenance in `multiple.intoto.jsonl` verifies with `slsa-verifier verify-artifact --provenance-path multiple.intoto.jsonl --source-uri github.com/nao1215/embargo --source-tag v0.22.0 <archive>`.
+The SLSA provenance in `multiple.intoto.jsonl` verifies with `slsa-verifier verify-artifact --provenance-path multiple.intoto.jsonl --source-uri github.com/nao1215/embargo --source-tag v0.23.0 <archive>`.
