@@ -21,7 +21,7 @@ func TestGuardNamesAtLeak(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			data := []byte(tc.frames + defaultCanary + "\n--- PASS: TestLive (0.00s)\n=== RUN   TestLater\n")
-			capture := &guardCapture{data: [2][]byte{data, nil}}
+			capture := guardCaptured(t, data)
 			got := guardTests(capture, 0, []embargo.Finding{{Start: len(tc.frames), End: len(tc.frames) + len(defaultCanary)}}, guardPolicy(nil))
 			if got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
@@ -93,7 +93,7 @@ func TestGuardCanaryRangesCoverRepeatedAndFinalBytes(t *testing.T) {
 func TestGuardBlankLinesDoNotHideLaterFrames(t *testing.T) {
 	t.Parallel()
 	data := []byte("\n=== RUN   TestAfterBlank\nleak")
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	got := guardTests(capture, 0, []embargo.Finding{{Start: len(data) - 4, End: len(data)}}, guardPolicy(nil))
 	if got != "TestAfterBlank" {
 		t.Fatal(got)
@@ -103,7 +103,7 @@ func TestGuardBlankLinesDoNotHideLaterFrames(t *testing.T) {
 func TestGuardFrameEndingAtLeakIsNotYetComplete(t *testing.T) {
 	t.Parallel()
 	data := []byte("=== RUN   TestBeforeNewline\n")
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	got := guardTests(capture, 0, []embargo.Finding{{Start: len(data) - 1, End: len(data)}}, guardPolicy(nil))
 	if got != "[unavailable]" {
 		t.Fatal(got)
@@ -140,7 +140,7 @@ func TestGuardJoinedNamesCannotRecreateCanary(t *testing.T) {
 	t.Parallel()
 	const canary = "TestAlpha, TestBeta"
 	data := []byte("=== RUN   TestAlpha\n=== RUN   TestBeta\n" + canary)
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	policy := guardPolicy([]Option{WithCanary([]byte(canary))})
 	got := guardTests(capture, 0, []embargo.Finding{{Start: len(data) - len(canary), End: len(data)}}, policy)
 	if got != "[redacted test name]" {
@@ -162,7 +162,7 @@ func TestGuardValidatesEachDistinctNameOnce(t *testing.T) {
 	detector := &countingNameDetector{}
 	policy := guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(detector)))})
 	data := []byte("=== RUN   TestOnce\n" + strings.Repeat("x", 100))
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	findings := make([]embargo.Finding, 100)
 	for i := range findings {
 		findings[i] = embargo.Finding{Start: len(data) - 100 + i, End: len(data) - 99 + i}
@@ -186,7 +186,7 @@ func TestGuardJoinedNamesAreScanned(t *testing.T) {
 	t.Parallel()
 	frames := "=== RUN   TestA\n=== RUN   TestB\n"
 	policy := guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(joinedNameDetector{})))})
-	capture := &guardCapture{data: [2][]byte{[]byte(frames + "leak"), nil}}
+	capture := guardCaptured(t, []byte(frames+"leak"))
 	if guardTests(capture, 0, []embargo.Finding{{Start: len(frames), End: len(frames) + 4}}, policy) != "[redacted test name]" {
 		t.Fatal("joined-name detector bypassed")
 	}
@@ -213,7 +213,7 @@ func TestGuardFindsEscapedCanary(t *testing.T) {
 				planted = "fake+'\"-secret\n-0123456789"
 			}
 			policy := guardPolicy([]Option{WithCanary([]byte(planted)), WithScanner(embargo.NewScanner(embargo.WithKinds()))})
-			capture := &guardCapture{data: [2][]byte{[]byte(tc.output), nil}}
+			capture := guardCaptured(t, []byte(tc.output))
 			leaks, failed := guardLeaks(capture.data[0], policy)
 			if failed || len(leaks) == 0 {
 				t.Fatalf("escaped canary missed in %q", tc.output)
@@ -262,5 +262,72 @@ func TestGuardDecodedLinesSkipOnlyLinesWithRawSpans(t *testing.T) {
 	want := []embargo.Finding{{Start: start, End: start + len(html.EscapeString(canary))}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// guardCaptured returns a capture that received stdout through its writer,
+// as the child's pipe delivers it.
+func guardCaptured(t *testing.T, stdout []byte) *guardCapture {
+	t.Helper()
+	capture := &guardCapture{maxBytes: defaultMaxBytes}
+	if _, err := (&guardStream{capture: capture, index: 0}).Write(stdout); err != nil {
+		t.Fatal(err)
+	}
+	return capture
+}
+
+func TestGuardCanaryStartIsTheLastStartHoldingIt(t *testing.T) {
+	t.Parallel()
+	needles := guardPolicy(nil).needles
+	data := []byte("ab" + defaultCanary)
+	if got := guardCanaryStart(data, needles); got != 2 {
+		t.Fatalf("got %d, want 2", got)
+	}
+}
+
+func TestGuardStderrLeakBeforeAStartIsNotThatTest(t *testing.T) {
+	t.Parallel()
+	capture := &guardCapture{maxBytes: 4096}
+	stdout := &guardStream{capture: capture, index: 0}
+	stderr := &guardStream{capture: capture, index: 1}
+	for _, step := range []struct {
+		stream *guardStream
+		data   string
+	}{{stdout, "=== RUN   TestFirst\n"}, {stderr, "oops"}, {stdout, "=== RUN   TestNext\n"}} {
+		if _, err := step.stream.Write([]byte(step.data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := guardTests(capture, 1, []embargo.Finding{{Start: 0, End: 4}}, guardPolicy(nil)); got != "TestFirst" {
+		t.Fatalf("got %q, want TestFirst", got)
+	}
+}
+
+// unavailableNames is the diagnostic when no test was active at a leak.
+const unavailableNames = "[unavailable]"
+
+func TestGuardStrippedEndFrameDoesNotOwnTheNextLine(t *testing.T) {
+	t.Parallel()
+	capture := &guardCapture{policy: guardPolicy(nil), maxBytes: 4096, strip: true}
+	if _, err := (&guardStream{capture: capture, index: 0}).Write([]byte("=== RUN   TestDone\nx\n--- PASS: TestDone (0.00s)\noops\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := guardTests(capture, 0, []embargo.Finding{{Start: 2, End: 6}}, guardPolicy(nil)); got != unavailableNames {
+		t.Fatalf("a leak after the stripped end frame was attributed to %q", got)
+	}
+}
+
+func TestGuardStrippedFrameDoesNotReachTheLimit(t *testing.T) {
+	t.Parallel()
+	line := strings.Repeat("o", 109) + "\n"
+	capture := &guardCapture{policy: guardPolicy(nil), maxBytes: 128, strip: true}
+	stream := &guardStream{capture: capture, index: 0}
+	for _, write := range []string{line, "--- PASS: ", "TestX (0.00s)\n"} {
+		if _, err := stream.Write([]byte(write)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if capture.overflow || string(capture.data[0]) != line || capture.retained != int64(len(line)) {
+		t.Errorf("overflow %v, retained %d, data %q; want the 110 ordinary bytes only", capture.overflow, capture.retained, capture.data[0])
 	}
 }

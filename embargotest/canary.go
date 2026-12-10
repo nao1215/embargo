@@ -197,7 +197,7 @@ func (o fragmentOption) apply(p *policy) bool {
 func (p *policy) configureNeedles() {
 	p.needles = representations(p.canary)
 	if p.minFragment > len(p.canary) {
-		p.invalid = true
+		p.reject("WithCanaryFragments longer than the canary")
 		return
 	}
 	if p.minFragment == 0 {

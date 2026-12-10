@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -231,7 +233,7 @@ func TestHTTPMetadataBudget(t *testing.T) {
 		}
 		budget := r.policy.maxBytes - r.retained
 		r.mu.Lock()
-		snapshot := w.snapshot(headers, func(string) bool { return true })
+		snapshot := w.snapshot(headers, func(string) bool { return true }, httpHeadersSink)
 		r.mu.Unlock()
 		// Every retained key, value and value element needs space in the capture.
 		// Check a coarse resource bound, independently of JSON overhead estimates.
@@ -266,9 +268,9 @@ func TestHTTPMetadataExactRemainingBudget(t *testing.T) {
 			r := &Recorder{policy: guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds()))})}
 			r.policy.maxBytes, r.retained = 64, 64-remaining
 			w := &response{recorder: r}
-			got := w.snapshot(header, func(string) bool { return true })
-			if r.failed != (remaining < cost) {
-				t.Fatalf("remaining %d, cost %d: failed=%v", remaining, cost, r.failed)
+			got := w.snapshot(header, func(string) bool { return true }, httpHeadersSink)
+			if (r.problems != 0) != (remaining < cost) {
+				t.Fatalf("remaining %d, cost %d: failed=%v", remaining, cost, r.problems != 0)
 			}
 			if remaining >= cost && !reflect.DeepEqual(got, header) {
 				t.Fatal("metadata fitting exactly in the remaining budget was lost")
@@ -312,7 +314,7 @@ func TestHTTPFinalHeaderLeakNamesTheSecret(t *testing.T) {
 		t.Fatal("header canary accepted")
 	}
 	p.finish()
-	if len(p.messages) != 2 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers, observed HTTP headers" || p.messages[1] != "embargotest: sensitive data appeared in captured output: http/headers (credential)" {
+	if len(p.messages) != 2 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers at line 1 column 14" || p.messages[1] != "embargotest: sensitive data appeared in captured output: http/headers (credential at line 1 column 13)" {
 		t.Fatalf("messages = %q", p.messages)
 	}
 }
@@ -373,7 +375,61 @@ func TestHTTPRedirectWithEscapedCanaryIsALeak(t *testing.T) {
 		t.Fatal("query-escaped canary in Location accepted")
 	}
 	p.finish()
-	if len(p.messages) == 0 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers, observed HTTP headers" {
+	if len(p.messages) == 0 || p.messages[0] != "embargotest: the fake secret appeared in captured output: http/headers at line 1" {
 		t.Fatalf("messages = %q", p.messages)
 	}
+}
+
+func TestHTTPResponsesPerRecorder(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		want      []string
+		responses int
+	}{
+		{"a table of five handler cases", nil, 5},
+		{responses: maxSinks/httpSinks + 1, name: "one response past the limit", want: []string{"embargotest: observation incomplete: more than 16 HTTP responses", "embargotest: an expectation names a sink with no output: case16/body"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p)
+			for i := range tc.responses {
+				name := "case" + strconv.Itoa(i)
+				w := r.HTTP(name)
+				if _, err := io.WriteString(w, "ok"); err != nil {
+					t.Fatal(err)
+				}
+				r.Expect(name+"/body", func(b []byte) bool { return string(b) == "ok" })
+			}
+			if got := r.Check(); got != (tc.want == nil) {
+				t.Errorf("Check() = %v with %d responses", got, tc.responses)
+			}
+			p.finish()
+			if !slices.Equal(p.messages, tc.want) {
+				t.Errorf("messages = %q, want %q", p.messages, tc.want)
+			}
+		})
+	}
+}
+
+func TestHTTPFixedMetadataDoesNotUseTheByteLimit(t *testing.T) {
+	t.Parallel()
+	const headers = `{"Content-Type":["text/plain"]}`
+	body := strings.Repeat("b", 100-len(headers))
+	p := &probeTB{TB: t}
+	r := New(p, WithMaxBytes(100))
+	w := r.HTTP("api")
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.WriteString(w, body); err != nil {
+		t.Fatal(err)
+	}
+	r.Expect("api/body", func(b []byte) bool { return string(b) == body })
+	r.Expect("api/status", func(b []byte) bool { return string(b) == "200" })
+	r.Expect("api/trailers", func(b []byte) bool { return string(b) == "{}" })
+	if !r.Check() {
+		t.Errorf("headers and body that fill WithMaxBytes(100) failed: %q", p.messages)
+	}
+	p.finish()
 }

@@ -243,7 +243,7 @@ Add one line to a package's tests:
 
 `func TestMain(m *testing.M) { os.Exit(embargotest.Guard(m)) }`
 
-Guard runs the package tests again under a supervisor and fails when a fake secret, in any common encoding, or a detected value appears in stdout, stderr, the default slog logger, `t.Log` output or child processes. The default limit is 1 MiB and five minutes; `WithMaxBytes` and `WithTimeout` raise it.
+Guard runs the package tests again under a supervisor and fails when a fake secret, in any common encoding, or a detected value appears in stdout, stderr, the default slog logger, `t.Log` output or child processes. Each leaking line is replaced by a marker such as `[embargotest: withheld line: email]` and the rest of the output, failures included, is still printed; test names are scanned too, so name subtests neutrally or allow the value. The default limit is 1 MiB, and the deadline is one minute past `go test -timeout`; `WithMaxBytes` and `WithTimeout` change them.
 
 For one test, a recorder checks that the expected output is there and the planted canary is not:
 
@@ -279,4 +279,4 @@ You can keep masq, another masking library or your own masking function and use 
 | A detector scan of the output | No: a value both sides miss passes |
 | `Expect` and `ExpectJSON` | You choose what must survive, such as an order ID |
 
-A recorder with no output or no expectation fails, so an empty logger cannot pass. The recorder and Guard scan with the same 19 built-ins as `NewScanner()`; one country's formats and `KindHighEntropy` are opt-in through `WithScanner(embargo.NewScanner(embargo.WithAll()))`. `WithAllowedKinds` and `WithAllowedValues` allow deliberate fixture content, and the canary check stays on. A pass does not cover truncated, hashed or split output, or output outside the captured sinks.
+A recorder with no output or no expectation fails, so an empty logger cannot pass. The recorder and Guard scan with the same 19 built-ins as `NewScanner()`; one country's formats and `KindHighEntropy` are opt-in through `WithScanner(embargo.NewScanner(embargo.WithAll()))`. `WithAllowedKinds` and `WithAllowedValues` allow deliberate fixture content, and the canary check stays on; an allowed ETH address, email, IP address, IBAN or BIC matches in any letter case. A failure names the sink, the kind and the line and column of each finding, never the captured bytes. A pass does not cover truncated, hashed or split output, or output outside the captured sinks.

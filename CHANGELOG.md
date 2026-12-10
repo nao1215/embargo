@@ -10,6 +10,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - KindCredential no longer reports a value that another masker already replaced. Only the exact `[REDACTED]` was treated as masked, so `password=********`, Rails `[FILTERED]`, `<redacted>`, the `xxxxx` that Go's `url.URL.Redacted` writes, a percent-encoded `%5BREDACTED%5D`, and a Go struct, Go map or JSON object holding only `[REDACTED]` fields were reported as secrets. embargotest failed Check on output that was correctly masked, and Mask replaced the placeholder a second time. A value with any other byte, such as `**hunter2**`, `REDACTEDhunter2` or a struct with a visible field, is still reported.
 
+### Changed
+
+- embargotest failure messages give the line and byte column of up to three findings per kind and of the canary, such as `app.log (email at line 3 column 6)`. Only the sink and kind were named, so a false positive could not be found without dumping the captured output.
+- embargotest Check names the cause of an incomplete observation: the failed expectation's sink, an expectation whose sink nobody wrote (usually a typo), the WithMaxBytes limit, the sink limit, a reused HTTP name or a failed Run. One sentence covered all of them before. Run errors likewise tell a helper that did not run from a wrong exit code, where both were "child execution mismatch".
+- An invalid option names its constructor, such as `embargotest: invalid options: WithCanaryFragments longer than the canary`, instead of failing with `invalid options` alone.
+- A Recorder holds 64 sinks instead of 16, so one Recorder records 16 HTTP responses instead of four, as table-driven handler tests need.
+- `WithAllowedValues` compares ETH addresses, emails, IP addresses, IBANs and BICs without regard to ASCII case, so an EIP-55 checksum address and its lower-case form no longer have to be listed separately. Other kinds still compare exactly.
+
+### Fixed
+
+- embargotest `Run` children started a second package Guard when TestMain used `Guard`, so the helper's output was checked with TestMain's options instead of the Recorder's and a real leak was reported as "child execution mismatch".
+- embargotest `Run` children started in a temporary directory, so helpers could not read `testdata/`; they start in the package directory now, with TMPDIR still pointing at a temporary directory. GORACE, GOCOVERDIR and `-test.gocoverdir` are passed on, so `-cover` no longer adds a coverage warning to the stderr sink and `-race` no longer adds two seconds to every Run.
+- A credential in final HTTP headers was reported twice, under `name/headers` and "observed HTTP headers"; the latter now names interim 1xx responses only.
+- The HTTP status and empty trailers counted against `WithMaxBytes` at Check, so a response that fit the limit failed.
+- `ExpectJSON` matched only string fields; numbers now match their exact lexeme and booleans `true` or `false`, as status codes and flags appear in structured logs.
+- `CheckValue` searched only for its canary, so a type that cannot hold the canary, such as a card number that accepts only digits, passed while printing its value through every path. Each path's output is now also scanned with the default detectors, except the fmt/unexported paths, which print internal pointers.
+- embargotest `Guard` no longer hides the whole stream when one line leaks. A single finding or canary dropped all of stdout or stderr, so unrelated test failures and `--- FAIL` lines disappeared, `go test -json` showed no failing test, and the message said "leak or scanner failure" without a kind. Guard now replays the stream with each leaking line, and every line a multi-line finding covers, replaced by a marker such as `[embargotest: withheld line: email]`, keeps go test and test2json framing intact, and prints a summary naming the stream, the kinds and the active tests. A scanner failure has its own message and still withholds the whole stream.
+- embargotest `Guard` keeps a run without `-v` quiet. It forced `-test.v=true`, so `=== RUN` and `--- PASS` lines were printed and counted toward the 1 MiB limit, and a package with many empty subtests failed with "output incomplete". The framing Guard added is now dropped before replay and does not count toward the limit unless `-v` or `-json` was requested; `--- FAIL` lines stay. Output over the limit, the deadline and a test binary that does not exit cleanly now have separate messages.
+- embargotest `Guard` reports its own timeout. At the deadline the child was killed and nothing was printed, not even safe output or the hung test, and the 5 minute default ignored `go test -timeout`. Without `WithTimeout` the deadline is now one minute past a nonzero `-test.timeout`, the child first gets SIGQUIT so the Go runtime prints the running goroutines (it is killed on Windows), and the captured output is checked, replayed with leaking lines withheld and followed by the active tests.
+- embargotest documents that `Guard` scans test names in go test framing, so a subtest named after a fixture email or card number fails the package unless the value is allowed with `WithAllowedValues` or the subtest gets a neutral name.
+
 ## [0.21.1] - 2026-12-09
 
 ### Changed

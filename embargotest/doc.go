@@ -30,17 +30,31 @@
 // handler or goroutine. Stop the handler before Check; Header has the usual
 // http.ResponseWriter map concurrency rules. Expect uses name/body, /headers,
 // /trailers and /status. Headers and trailers are JSON objects of string arrays;
-// status is decimal text. Four of the sixteen sink slots are used per response.
+// status is decimal text. Each response uses four of the 64 sinks, so one
+// Recorder holds 16 responses; give each a distinct name. The status and an
+// empty trailer object do not count against WithMaxBytes.
 // Hijacker and Pusher are intentionally absent. This records handler output,
 // not a server's wire encoding or arbitrary middleware outside this writer.
+//
+// A finding in final headers or trailers is reported under name/headers or
+// name/trailers; "observed HTTP headers" names interim 1xx responses only.
+// When a response must carry a credential, such as a login Set-Cookie or a
+// CSRF token, record the response with its own Recorder and
+// WithAllowedKinds(embargo.KindCredential), and the handler's logs with
+// another, so the allowance does not reach the logs.
 //
 // # Child processes
 //
 // Recorder.Run executes a named top-level Test helper in the current test executable.
 // The helper must guard its body with EMBARGO_TEST_CHILD == its name; the fake
 // canary is base64 in EMBARGO_TEST_CANARY. No parent application environment is
-// inherited. Output appends to stdout and stderr sinks, including -test.v's
-// start marker, which proves a matching test ran. Set content expectations too.
+// inherited; the toolchain settings SystemRoot, GORACE and GOCOVERDIR and the
+// -test.gocoverdir flag are passed on, so -race and -cover work in helpers. A
+// package Guard in TestMain does not supervise the helper again. The helper
+// starts in the package directory, so it reads testdata/ by relative path,
+// and TMPDIR, TMP and TEMP name a directory removed with the test. Output
+// appends to stdout and stderr sinks, including -test.v's start marker, which
+// proves a matching test ran. Set content expectations too.
 //
 // The earlier of ctx's deadline and the WithTimeout bound supervises the child.
 // Cancel kills the direct child; Wait joins os/exec's pipe-copy and watcher

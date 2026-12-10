@@ -416,7 +416,7 @@ func TestRecorderFindsCanaryRenderedByHTMLTemplate(t *testing.T) {
 	}
 	r.Expect("page", func(data []byte) bool { return bytes.HasPrefix(data, []byte("<p>")) })
 	r.Check()
-	if want := []string{"embargotest: the fake secret appeared in captured output: page"}; !slices.Equal(p.messages, want) {
+	if want := []string{"embargotest: the fake secret appeared in captured output: page at line 1"}; !slices.Equal(p.messages, want) {
 		t.Fatalf("got %q, want %q", p.messages, want)
 	}
 }

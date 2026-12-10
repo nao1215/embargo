@@ -1,7 +1,10 @@
 package embargotest
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +36,7 @@ func TestDetectorPolicy(t *testing.T) {
 		{name: "default detects email", text: "alice@example.com"},
 		{name: "kind allowance", opts: []Option{WithAllowedKinds(embargo.KindEmail)}, text: "alice@example.com", pass: true},
 		{name: "exact value allowance", opts: []Option{WithAllowedValues("alice@example.com")}, text: "alice@example.com", pass: true},
-		{name: "value is case sensitive", opts: []Option{WithAllowedValues("ALICE@example.com")}, text: "alice@example.com"},
+		{name: "an email allowance ignores case", opts: []Option{WithAllowedValues("ALICE@example.com")}, text: "alice@example.com", pass: true},
 		{name: "selected scanner", opts: []Option{WithScanner(embargo.NewScanner(embargo.WithKinds(embargo.KindPAN)))}, text: "alice@example.com", pass: true},
 		//nolint:goconst // Independent scenarios keep their fixture and expected error literals local.
 		{name: "nil scanner", opts: []Option{WithScanner(nil)}, text: "accepted"},
@@ -156,7 +159,7 @@ func TestNilPanicCompatibility(t *testing.T) {
 			probe.finish()
 			want := "embargotest: scanner failed"
 			if kind == validator {
-				want = unmetExpectation
+				want = "embargotest: content expectation not met: out"
 			}
 			if len(probe.messages) != 1 || probe.messages[0] != want {
 				t.Fatal("panic(nil) must produce only the fixed failure message")
@@ -188,14 +191,14 @@ func TestDefaultRecorderExcludesOptInKinds(t *testing.T) {
 const otherAddressLine = "user bob@example.com"
 
 // unprintableSinkFailure is the failure for an email under a rejected sink name.
-const unprintableSinkFailure = "embargotest: sensitive data appeared in captured output: a sink with an unprintable name (email)"
+const unprintableSinkFailure = "embargotest: sensitive data appeared in captured output: a sink with an unprintable name (email at line 1 column 6)"
 
 func TestFailureNamesSinkAndKindWithoutData(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, sink, text, want string
 	}{
-		{"finding", "app.log", "user alice@example.com", "embargotest: sensitive data appeared in captured output: app.log (email)"},
+		{"finding", "app.log", "user alice@example.com", "embargotest: sensitive data appeared in captured output: app.log (email at line 1 column 6)"},
 		{"sink name with a finding", "alice@example.com", otherAddressLine, unprintableSinkFailure},
 		{"sink name with spaces", "my sink", otherAddressLine, unprintableSinkFailure},
 		{"long sink name", strings.Repeat("s", 65), otherAddressLine, unprintableSinkFailure},
@@ -247,7 +250,7 @@ func TestFailureReplacesAnUnprintableKind(t *testing.T) {
 	r.Expect("app.log", func([]byte) bool { return true })
 	r.Check()
 	p.finish()
-	if want := "embargotest: sensitive data appeared in captured output: app.log (custom kind)"; len(p.messages) != 1 || p.messages[0] != want {
+	if want := "embargotest: sensitive data appeared in captured output: app.log (custom kind at line 1 column 1)"; len(p.messages) != 1 || p.messages[0] != want {
 		t.Fatalf("messages = %q, want %q", p.messages, want)
 	}
 }
@@ -268,8 +271,8 @@ func TestFailureKindLengthLimitIsInclusive(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind, want string
 	}{
-		{name: "a 64-byte kind is printed", kind: longest, want: longest},
-		{name: "a 65-byte kind is replaced", kind: longest + "k", want: "custom kind"},
+		{name: "a 64-byte kind is printed", kind: longest, want: longest + " at line 1 column 1"},
+		{name: "a 65-byte kind is replaced", kind: longest + "k", want: "custom kind at line 1 column 1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -283,5 +286,97 @@ func TestFailureKindLengthLimitIsInclusive(t *testing.T) {
 				t.Fatalf("messages = %q, want %q", p.messages, want)
 			}
 		})
+	}
+}
+
+func TestFailureLocatesFindingsByLineAndColumn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, text, want string
+	}{
+		{"one finding on the first line", "user alice@example.com", "app.log (email at line 1 column 6)"},
+		{"findings on later lines", "start\nuser alice@example.com\ncard 4111111111111111 ok", "app.log (email at line 2 column 6; pan at line 3 column 6)"},
+		{"many findings of one kind", "a@example.com b@example.com\nc@example.com\nd@example.com e@example.com", "app.log (email at line 1 column 1, line 1 column 15, line 2 column 1 and 2 more)"},
+		{"canary in a line", "token " + defaultCanary + "\n", ""},
+		{"canary at the start", defaultCanary + " was logged", "line 1 column 1"},
+		{"canary percent-encoded on a later line", "start\nnext=" + percentEveryByte(defaultCanary) + "\n", "line 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p)
+			write(t, r, "app.log", []byte(tc.text))
+			r.Expect("app.log", func([]byte) bool { return true })
+			if r.Check() {
+				t.Fatal("finding accepted")
+			}
+			p.finish()
+			want := "embargotest: sensitive data appeared in captured output: " + tc.want
+			switch tc.want {
+			case "":
+				want = "embargotest: the fake secret appeared in captured output: app.log at line 1 column 7"
+			case "line 2", "line 1 column 1":
+				want = "embargotest: the fake secret appeared in captured output: app.log at " + tc.want
+			}
+			if !slices.Contains(p.messages, want) {
+				t.Errorf("messages = %q, want one of them %q", p.messages, want)
+			}
+		})
+	}
+}
+
+func TestAllowedValuesIgnoreCaseOnlyWhereKindsDo(t *testing.T) {
+	t.Parallel()
+	const checksummed = "0x52908400098527886E0F7030069857D2E4169EE7"
+	for _, tc := range []struct {
+		name, allowed, output string
+		pass                  bool
+	}{
+		{"EIP-55 address allowed by its lower-case form", strings.ToLower(checksummed), "payout " + checksummed, true},
+		{"lower-case address allowed by its EIP-55 form", checksummed, "payout " + strings.ToLower(checksummed), true},
+		{"email domain in another case", "alice@example.com", "user Alice@Example.COM", true},
+		{"email with the last letter of the alphabet in upper case", "zoe@example.com", "user ZOE@example.com", true},
+		{"IPv6 address in another case", "2001:db8::abcd", "peer 2001:DB8::ABCD", true},
+		{"IBAN in lower case", "DE89370400440532013000", "iban de89370400440532013000", true},
+		{"BIC in lower case", "DEUTDEFF", "bic deutdeff", true},
+		{"credential differing only in case stays a finding", "password=Hunter2abc", "password=hunter2abc", false},
+		{"a non-ASCII letter that lowers to ASCII is not folded", "\u212Aate@example.com", "user kate@example.com", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p, WithScanner(embargo.NewScanner(embargo.WithAll())), WithAllowedValues(tc.allowed))
+			write(t, r, "app.log", []byte(tc.output))
+			r.Expect("app.log", func([]byte) bool { return true })
+			if got := r.Check(); got != tc.pass {
+				t.Errorf("Check() = %v, want %v; messages %q", got, tc.pass, p.messages)
+			}
+			p.finish()
+		})
+	}
+}
+
+// percentEveryByte escapes every byte, as a character-by-character encoder does.
+func percentEveryByte(text string) string {
+	escaped := make([]string, 0, len(text))
+	for i := range len(text) {
+		escaped = append(escaped, fmt.Sprintf("%%%02X", text[i]))
+	}
+	return strings.Join(escaped, "")
+}
+
+func TestFailurePositionsStayFastForManyFindings(t *testing.T) {
+	t.Parallel()
+	line := "a@example.com\n"
+	output := []byte(strings.Repeat(line, int(defaultMaxBytes)/len(line)))
+	p := &probeTB{TB: t}
+	r := New(p)
+	write(t, r, "app.log", output)
+	r.Expect("app.log", func([]byte) bool { return true })
+	r.Check()
+	p.finish()
+	want := "embargotest: sensitive data appeared in captured output: app.log (email at line 1 column 1, line 2 column 1, line 3 column 1 and " + strconv.Itoa(len(output)/len(line)-3) + " more)"
+	if !slices.Contains(p.messages, want) {
+		t.Errorf("messages = %q, want %q", p.messages, want)
 	}
 }

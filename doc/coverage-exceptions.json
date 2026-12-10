@@ -15,43 +15,43 @@
   },
   {
     "file": "embargotest/guard.go",
-    "start": 139,
-    "end": 141,
+    "start": 267,
+    "end": 269,
     "sha256": "1ba08dfeb6709927ede9415e871646cdedb853667b1439ceeb9739b0b7f9c190",
     "reason": "The emergency stderr write has no injectable sink; closing process-wide stderr would interfere with parallel tests. Real child failure diagnostics and replay errors are asserted separately."
   },
   {
     "file": "embargotest/guard.go",
-    "start": 53,
-    "end": 54,
-    "sha256": "22b34bd1a8a13aa643bc5565de4a755f53631e91668b36bb7d8086bd3ba37eef",
+    "start": 83,
+    "end": 84,
+    "sha256": "ac1bb0c8d1d7d3391956a06d13f49d434da763b4ca4c30c311bd39d26804ebc8",
     "reason": "The TestMain parent branch runs in compiled child fixtures; argument forwarding, safe replay and leak rejection are asserted by TestPackageGuard."
   },
   {
     "file": "embargotest/http.go",
-    "start": 184,
-    "end": 187,
-    "sha256": "8c2e3490620a1e55ce8d0ce146a718eb38d33275910ffad7ed17c386476cdd33",
+    "start": 217,
+    "end": 220,
+    "sha256": "8e33168f4472490af2dc6351936542110e97ba18bb876c4ea4e1bbf907763d60",
     "reason": "encoding/json.Marshal receives only map[string][]string; these values have no custom marshaler or unsupported type."
   },
   {
     "file": "embargotest/json.go",
-    "start": 94,
-    "end": 95,
+    "start": 111,
+    "end": 112,
     "sha256": "f043155ee1279e89967ed108a020784d0bbd987567c9b2debcb03f16f528fe8d",
     "reason": "encoding/json.Decoder.Token reports malformed JSON as an error before this delimiter fallback; only object and array opening delimiters reach the switch."
   },
   {
     "file": "embargotest/json.go",
-    "start": 109,
-    "end": 111,
+    "start": 126,
+    "end": 128,
     "sha256": "b965f9d206197b5c8f458fa1cdbfe5573b17f3a1f10e2b7631da4eff109fcba1",
     "reason": "encoding/json.Decoder.Token enforces string object keys and returns an error before a non-string key can be observed."
   },
   {
     "file": "embargotest/run.go",
-    "start": 22,
-    "end": 24,
+    "start": 24,
+    "end": 26,
     "sha256": "8beba6f9550b341f36af78ce74c4601d1ab36d7f0564dceab9a54cd9596bd1c5",
     "reason": "os.Executable cannot be made to fail portably inside an already running Go test binary; start failures and unavailable helpers are tested through the actual supervisor."
   },
@@ -131,5 +131,12 @@
     "end": 151,
     "sha256": "6baf4284f9f342abebe7912c9cf1f2406d92fba9c9b3151b869f490d4ff8c92b",
     "reason": "os.Pipe fails only when the process runs out of file descriptors; the branch closes the pipes already made and reports a fixed error."
+  },
+  {
+    "file": "embargotest/guard.go",
+    "start": 59,
+    "end": 61,
+    "sha256": "66d97f3454bef9093845dcaed202b826d579cbedd6ded0681ac78c08dc4721d8",
+    "reason": "The TestMain child branch runs only inside a process Guard or Run started, whose coverage the parent profile does not merge; TestPackageGuard and TestRunChildEnvironment assert that such a child runs its tests without another supervisor."
   }
 ]

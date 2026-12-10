@@ -8,8 +8,13 @@ import (
 	"strings"
 )
 
+// httpSinks is the number of sinks one HTTP response uses.
+const httpSinks = 4
+
 type response struct {
-	recorder                        *Recorder
+	recorder *Recorder
+	// name is the HTTP name, or "" for a writer past the response limit.
+	name                            string
 	body, headers, trailers, status *stream
 	interim                         *stream
 	header                          http.Header
@@ -25,14 +30,25 @@ type response struct {
 func (r *Recorder) HTTP(name string) http.ResponseWriter {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	reused := false
 	for _, suffix := range []string{"/body", "/headers", "/trailers", "/status"} {
-		if _, exists := r.sinks[name+suffix]; exists {
-			r.failed = true
-		}
+		_, exists := r.sinks[name+suffix]
+		reused = reused || exists
 	}
-	w := &response{interim: &stream{recorder: r}, recorder: r, header: make(http.Header), body: r.writer(name + "/body"), headers: r.writer(name + "/headers"), trailers: r.writer(name + "/trailers"), status: r.writer(name + "/status")}
-	if name == "" || len(name) > maxNameBytes-len("/trailers") || len(r.responses) >= maxSinks/4 {
-		r.failed = true
+	if reused {
+		r.fail(problemHTTPReused)
+		r.httpReused = append(r.httpReused, name)
+	}
+	if len(r.responses) >= maxSinks/httpSinks {
+		// A detached writer keeps the handler running without using sinks.
+		r.fail(problemHTTPLimit)
+		return &response{interim: &stream{recorder: r}, recorder: r, header: make(http.Header), body: &stream{recorder: r}, headers: &stream{recorder: r}, trailers: &stream{recorder: r}, status: &stream{recorder: r}}
+	}
+	w := &response{name: name, interim: &stream{recorder: r}, recorder: r, header: make(http.Header), body: r.writer(name + "/body"), headers: r.writer(name + "/headers"), trailers: r.writer(name + "/trailers"), status: r.writer(name + "/status")}
+	// writer rejects a name whose sink names exceed maxNameBytes; an empty
+	// name would still give valid sink names, so it is rejected here.
+	if name == "" {
+		r.fail(problemInvalidName)
 		return w
 	}
 	r.responses = append(r.responses, w)
@@ -47,7 +63,7 @@ func (w *response) WriteHeader(code int) {
 	w.recorder.mu.Lock()
 	defer w.recorder.mu.Unlock()
 	if w.recorder.checked {
-		w.recorder.failed = true
+		w.recorder.fail(problemLate)
 		return
 	}
 	if code < 100 || code > 999 {
@@ -59,7 +75,7 @@ func (w *response) WriteHeader(code int) {
 	if code >= 100 && code < 200 && code != 101 {
 		// An informational response sends the current headers too, so scan
 		// them for the canary even though they are not the final headers.
-		snapshot := w.snapshot(w.header, func(key string) bool { return !strings.HasPrefix(key, http.TrailerPrefix) })
+		snapshot := w.snapshot(w.header, func(key string) bool { return !strings.HasPrefix(key, http.TrailerPrefix) }, httpHeadersSink)
 		w.recordHeaders(w.interim, snapshot)
 		return
 	}
@@ -68,7 +84,7 @@ func (w *response) WriteHeader(code int) {
 
 func (w *response) commit(code int) {
 	w.code = code
-	snapshot := w.snapshot(w.header, func(key string) bool { return !strings.HasPrefix(key, http.TrailerPrefix) })
+	snapshot := w.snapshot(w.header, func(key string) bool { return !strings.HasPrefix(key, http.TrailerPrefix) }, w.sinkName("/headers"))
 	for _, value := range snapshot.Values("Trailer") {
 		for name := range strings.SplitSeq(value, ",") {
 			if name = strings.TrimSpace(name); name != "" {
@@ -85,7 +101,7 @@ func (w *response) Write(data []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.checked {
-		r.failed = true
+		r.fail(problemLate)
 		return len(data), nil
 	}
 	if w.code == 0 {
@@ -113,8 +129,15 @@ func (w *response) finalize() {
 	if w.code == 0 {
 		w.commit(http.StatusOK)
 	}
-	w.recordHeaders(w.trailers, w.trailerSnapshot())
-	w.recorder.capture(w.status, []byte(strconv.Itoa(w.code)))
+	trailers := w.trailerSnapshot()
+	if len(trailers) == 0 {
+		// The empty object and the status code have a fixed size, so they
+		// are kept without using the byte limit the handler's output fills.
+		w.trailers.data = append(w.trailers.data, "{}"...)
+	} else {
+		w.recordHeaders(w.trailers, trailers)
+	}
+	w.status.data = append(w.status.data, strconv.Itoa(w.code)...)
 }
 
 // trailersChanged reports whether the trailers in the Header map differ from
@@ -139,7 +162,7 @@ func (w *response) trailerSnapshot() http.Header {
 			}
 		}
 		return false
-	})
+	}, w.sinkName("/trailers"))
 	normalized := make(http.Header)
 	for key, values := range trailers {
 		key = strings.TrimPrefix(key, http.TrailerPrefix)
@@ -148,7 +171,17 @@ func (w *response) trailerSnapshot() http.Header {
 	return normalized
 }
 
-func (w *response) snapshot(header http.Header, include func(string) bool) http.Header {
+// sinkName names the sink that metadata of this response is reported under.
+func (w *response) sinkName(suffix string) string {
+	if w.name == "" {
+		return httpHeadersSink
+	}
+	return w.name + suffix
+}
+
+// snapshot copies the included header fields under the byte budget and checks
+// each key and value, reporting what it finds under sink.
+func (w *response) snapshot(header http.Header, include func(string) bool, sink string) http.Header {
 	r := w.recorder
 	snapshot := make(http.Header)
 	budget := r.policy.maxBytes - r.retained
@@ -159,19 +192,19 @@ func (w *response) snapshot(header http.Header, include func(string) bool) http.
 		//nolint:mnd // This bound follows HTTP sniffing, JSON nesting, metadata encoding, or child-name limits.
 		budget -= int64(len(key)) + 8
 		if budget < 0 {
-			r.failed = true
+			r.fail(problemTruncated)
 			return snapshot
 		}
-		r.observeMetadata([]byte(key))
+		r.observeMetadata(sink, []byte(key))
 		snapshot[key] = nil
 		for _, value := range values {
 			//nolint:mnd // This bound follows HTTP sniffing, JSON nesting, metadata encoding, or child-name limits.
 			budget -= int64(len(value)) + 4
 			if budget < 0 {
-				r.failed = true
+				r.fail(problemTruncated)
 				return snapshot
 			}
-			r.observeMetadata([]byte(value))
+			r.observeMetadata(sink, []byte(value))
 			snapshot[key] = append(snapshot[key], value)
 		}
 	}
@@ -182,7 +215,7 @@ func (w *response) recordHeaders(target *stream, header http.Header) {
 	//nolint:errchkjson // Keep marshal errors explicit under errcheck if serialized types evolve.
 	encoded, err := json.Marshal(header)
 	if err != nil {
-		w.recorder.failed = true
+		w.recorder.fail(problemHeaderEncoding)
 		return
 	}
 	w.recorder.capture(target, encoded)

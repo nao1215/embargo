@@ -1,8 +1,11 @@
 // The parent retains both pipes under one limit, then checks complete streams.
 // Abstract chunks have one byte. Replay uses larger chunks and the same limit.
+// A stream with a leak is replayed with its leaking lines withheld; a timed-out
+// child is still checked and replayed, while overflow and scanner failure
+// withhold everything.
 module guard {
- var s: { sizes: List[int], leaks: Set[int], phase: int, overflow: bool, timeout: bool, scannerFailed: bool, exitFailed: bool, replay: Set[int], code: int, op: str, which: int }
- action init = s' = { sizes: [0,0], leaks: Set(), phase: 0, overflow: false, timeout: false, scannerFailed: false, exitFailed: false, replay: Set(), code: 0, op: "init", which: 0 }
+ var s: { sizes: List[int], leaks: Set[int], phase: int, overflow: bool, timeout: bool, scannerFailed: bool, exitFailed: bool, replay: Set[int], withheld: Set[int], code: int, op: str, which: int }
+ action init = s' = { sizes: [0,0], leaks: Set(), phase: 0, overflow: false, timeout: false, scannerFailed: false, exitFailed: false, replay: Set(), withheld: Set(), code: 0, op: "init", which: 0 }
  action capture = {
   // Favor writes so bounded replay reaches the shared limit before termination.
   // This changes sampling weights, not the possible transition relation.
@@ -28,12 +31,13 @@ module guard {
   s.phase == 1,
   s' = { ...s, phase: 2, op: "check",
    code: if (s.overflow or s.timeout or s.scannerFailed or s.exitFailed or s.leaks != Set()) 1 else 0,
-   replay: if (s.overflow or s.timeout or s.scannerFailed) Set() else Set(0,1).exclude(s.leaks)
+   replay: if (s.overflow or s.scannerFailed) Set() else Set(0,1),
+   withheld: if (s.overflow or s.scannerFailed) Set() else s.leaks
   }
  }
  action done = all { s.phase == 2, s' = { ...s, op: "done" } }
  action step = any { capture, check, done }
- val invariant = s.sizes[0] + s.sizes[1] <= 4 and s.replay.intersect(s.leaks) == Set() and
-  ((s.timeout or s.overflow or s.scannerFailed) implies s.replay == Set()) and
+ val invariant = s.sizes[0] + s.sizes[1] <= 4 and s.replay.intersect(s.leaks) == s.withheld and
+  ((s.overflow or s.scannerFailed) implies s.replay == Set()) and
   (s.replay != Set() implies s.phase == 2)
 }
