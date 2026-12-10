@@ -143,7 +143,7 @@ func (r *Recorder) childCommand(ctx context.Context, executable, helper string, 
 	cmd = exec.CommandContext(ctx, executable, "-test.run=^"+regexp.QuoteMeta(helper)+"$", "-test.v", "-test.count=1") // #nosec G204 -- current test executable, never a shell command.
 	// A package Guard in TestMain must not supervise the helper again: the
 	// Recorder checks this output with its own options.
-	cmd.Env = []string{"EMBARGO_TEST_CHILD=" + helper, "EMBARGO_TEST_CANARY=" + base64.StdEncoding.EncodeToString(r.policy.canary), "EMBARGO_PACKAGE_GUARD=child"}
+	cmd.Env = []string{"EMBARGO_TEST_CHILD=" + helper, "EMBARGO_TEST_CANARY=" + base64.StdEncoding.EncodeToString(r.policy.canary), guardChildEnv + "=child"}
 	// Toolchain settings, not application environment: Windows needs
 	// SystemRoot, -race honors GORACE and -cover writes to GOCOVERDIR.
 	for _, name := range []string{"SystemRoot", "GORACE", "GOCOVERDIR"} {

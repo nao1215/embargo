@@ -18,7 +18,9 @@ func TestMain(m *testing.M) {
 	case "overflow":
 		opts = append(opts, embargotest.WithMaxBytes(128), embargotest.WithTimeout(time.Minute))
 	case "timeout":
-		opts = append(opts, embargotest.WithMaxBytes(1<<20), embargotest.WithTimeout(100*time.Millisecond))
+		opts = append(opts, embargotest.WithMaxBytes(1<<20), embargotest.WithTimeout(time.Second))
+	case "many":
+		opts = append(opts, embargotest.WithMaxBytes(4096))
 	}
 	os.Exit(embargotest.Guard(m, opts...))
 }
@@ -31,7 +33,16 @@ func TestPackageOutput(t *testing.T) {
 	case "overflow":
 		t.Log(strings.Repeat("x", 1024))
 	case "timeout":
+		if _, err := fmt.Fprintln(os.Stdout, "fast done"); err != nil {
+			t.Fatal(err)
+		}
 		time.Sleep(10 * time.Second)
+	case "many":
+		for i := range 2000 {
+			t.Run(fmt.Sprintf("case_%05d", i), func(*testing.T) {})
+		}
+	case "unrelated":
+		t.Log("token " + secret)
 	case "subtest":
 		t.Run("leaking_child", func(t *testing.T) { t.Log(secret) })
 	case "stdout":
@@ -69,6 +80,13 @@ func TestPackageOutput(t *testing.T) {
 }
 
 func TestParallelPeer(t *testing.T) { t.Parallel(); t.Log("parallel output") }
+
+func TestUnrelatedFailure(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("GUARD_CASE") == "unrelated" {
+		t.Errorf("unrelated failure: expected %d items, got %d", 3, 2)
+	}
+}
 
 func TestInheritedChild(t *testing.T) {
 	t.Parallel()

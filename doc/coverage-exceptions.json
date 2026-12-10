@@ -15,23 +15,23 @@
   },
   {
     "file": "embargotest/guard.go",
-    "start": 139,
-    "end": 141,
+    "start": 258,
+    "end": 260,
     "sha256": "1ba08dfeb6709927ede9415e871646cdedb853667b1439ceeb9739b0b7f9c190",
     "reason": "The emergency stderr write has no injectable sink; closing process-wide stderr would interfere with parallel tests. Real child failure diagnostics and replay errors are asserted separately."
   },
   {
     "file": "embargotest/guard.go",
-    "start": 53,
-    "end": 54,
-    "sha256": "22b34bd1a8a13aa643bc5565de4a755f53631e91668b36bb7d8086bd3ba37eef",
+    "start": 83,
+    "end": 84,
+    "sha256": "ac1bb0c8d1d7d3391956a06d13f49d434da763b4ca4c30c311bd39d26804ebc8",
     "reason": "The TestMain parent branch runs in compiled child fixtures; argument forwarding, safe replay and leak rejection are asserted by TestPackageGuard."
   },
   {
     "file": "embargotest/http.go",
-    "start": 213,
-    "end": 216,
-    "sha256": "73bf16de32b4abe1ef2250e7459f236524300a930b8aa9f25b775435d4548e28",
+    "start": 217,
+    "end": 220,
+    "sha256": "8e33168f4472490af2dc6351936542110e97ba18bb876c4ea4e1bbf907763d60",
     "reason": "encoding/json.Marshal receives only map[string][]string; these values have no custom marshaler or unsupported type."
   },
   {
@@ -131,5 +131,12 @@
     "end": 151,
     "sha256": "6baf4284f9f342abebe7912c9cf1f2406d92fba9c9b3151b869f490d4ff8c92b",
     "reason": "os.Pipe fails only when the process runs out of file descriptors; the branch closes the pipes already made and reports a fixed error."
+  },
+  {
+    "file": "embargotest/guard.go",
+    "start": 59,
+    "end": 61,
+    "sha256": "66d97f3454bef9093845dcaed202b826d579cbedd6ded0681ac78c08dc4721d8",
+    "reason": "The TestMain child branch runs only inside a process Guard or Run started, whose coverage the parent profile does not merge; TestPackageGuard and TestRunChildEnvironment assert that such a child runs its tests without another supervisor."
   }
 ]
