@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- embargotest `CheckValue` did not scan the fmt/unexported paths with detectors, because fmt prints a pointer field there as an address, such as `Password:0xc000012345`, and the credential detector reported it. A type whose String, LogValue and marshalers mask its value but whose unexported field holds a card number therefore passed while `%v` of a struct holding it printed the number. These paths are now scanned like the others. A finding is ignored only when nothing remains of it but a field label, brackets and the addresses and type names of what the value holds.
+
 ## [0.22.0] - 2026-12-10
 
 ### Added

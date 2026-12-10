@@ -295,8 +295,118 @@ func TestCheckValueDetectsAValueThatIsNotTheCanary(t *testing.T) {
 func TestValueLeakReportsAFailedScanner(t *testing.T) {
 	t.Parallel()
 	policy := newPolicy(defaultTimeout, []Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(panicDetector{})))})
-	leaked, kinds := valueLeak([]byte("opaque output"), policy, true)
+	leaked, kinds := valueLeak([]byte("opaque output"), policy, nil)
 	if !leaked || kinds != " (scanner failed)" {
 		t.Errorf("valueLeak with a panicking detector = %v, %q, want true, \" (scanner failed)\"", leaked, kinds)
+	}
+}
+
+// pointerFields masks every output method and holds credential-named fields
+// whose fmt rendering, with output methods bypassed, is an address or a type.
+type pointerFields struct {
+	embargo.Secret[string]
+
+	Password *string
+	Token    func()
+	Key      chan int
+	APIKey   map[string]int
+	Secret2  any
+}
+
+func TestCheckValueAcceptsPointerRenderingsOfUnexportedFields(t *testing.T) {
+	t.Parallel()
+	p := &valueProbe{TB: t}
+	if !CheckValue(p, func(s string) any {
+		held := "public"
+		return pointerFields{Secret: embargo.NewSecret(s), Password: &held, Token: func() {}, Key: make(chan int), APIKey: map[string]int{}, Secret2: &held}
+	}) {
+		t.Fatal("addresses and type names were reported as leaks", p.messages)
+	}
+}
+
+// maskedCard masks every output method, but its unexported field holds a card
+// number the canary cannot become.
+type maskedCard struct {
+	embargo.Secret[string]
+
+	number string
+}
+
+func TestCheckValueScansUnexportedFields(t *testing.T) {
+	t.Parallel()
+	p := &valueProbe{TB: t}
+	if CheckValue(p, func(s string) any { return maskedCard{embargo.NewSecret(s), "4111111111111111"} }) {
+		t.Fatal("a card number in an unexported field was accepted")
+	}
+	messages := strings.Join(p.messages, "\n")
+	for _, path := range []string{"fmt/unexported/%v", "fmt/unexported/%+v", "fmt/unexported/%#v"} {
+		if !strings.Contains(messages, "leaked through "+path+" (pan)") {
+			t.Errorf("missing %s in %s", path, messages)
+		}
+	}
+}
+
+type internalsLeaf int
+
+type internalsNode struct {
+	next    *internalsNode
+	convert func(int) (string, error)
+	items   [1][]chan *int
+}
+
+func TestPrintedInternalsEndsOnCyclesAndDepth(t *testing.T) {
+	t.Parallel()
+	cyclic := &internalsNode{convert: func(int) (string, error) { return "", nil }}
+	cyclic.next = cyclic
+	cyclic.items[0] = []chan *int{make(chan *int)}
+	internals := printedInternals(cyclic)
+	for _, want := range []string{"*embargotest.internalsNode", "func(int) (string, error)", "[1][]chan *int", "*int", "error", fmt.Sprintf("%p", cyclic)} {
+		if !slices.Contains(internals, want) {
+			t.Errorf("internals miss %q: %q", want, internals)
+		}
+	}
+	self := map[string]any{"key": uintptr(1)}
+	self["self"] = self
+	if mapped := printedInternals(self); !slices.Contains(mapped, "map[string]interface {}") || !slices.Contains(mapped, "uintptr") {
+		t.Errorf("map internals = %q", mapped)
+	}
+	// Each *any adds a pointer and an interface level, so 32 of them put the
+	// leaf at the last depth walked and a struct around them one past it.
+	var chain any = internalsLeaf(1)
+	for range maxInternalsDepth / 2 {
+		inner := chain
+		chain = &inner
+	}
+	if !slices.Contains(printedInternals(chain), "embargotest.internalsLeaf") {
+		t.Error("the walk stopped before its depth limit")
+	}
+	if slices.Contains(printedInternals(struct{ v any }{chain}), "embargotest.internalsLeaf") {
+		t.Error("the walk went past its depth limit")
+	}
+	if !slices.IsSortedFunc(internals, func(a, b string) int { return len(b) - len(a) }) {
+		t.Error("internals are not longest first", internals)
+	}
+}
+
+func TestOnlyInternals(t *testing.T) {
+	t.Parallel()
+	internals := []string{"*embargo.sealed[string]", "0xc000012345", "string"}
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"0xc000012345", true},
+		{"value:0xc000012345", true},
+		{"value:(*embargo.sealed[string])(0xc000012345)", true},
+		{"{Password:(string)}", true},
+		{"value:mystringpass", false},
+		{"0xc000012346", false},
+		{"pass word:0xc000012345", false},
+		{":0xc000012345", false},
+		{"hunter2", false},
+	} {
+		if got := onlyInternals(tc.text, internals); got != tc.want {
+			t.Errorf("onlyInternals(%q) = %v, want %v", tc.text, got, tc.want)
+		}
 	}
 }
