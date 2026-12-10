@@ -412,3 +412,24 @@ func TestHTTPResponsesPerRecorder(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPFixedMetadataDoesNotUseTheByteLimit(t *testing.T) {
+	t.Parallel()
+	const headers = `{"Content-Type":["text/plain"]}`
+	body := strings.Repeat("b", 100-len(headers))
+	p := &probeTB{TB: t}
+	r := New(p, WithMaxBytes(100))
+	w := r.HTTP("api")
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.WriteString(w, body); err != nil {
+		t.Fatal(err)
+	}
+	r.Expect("api/body", func(b []byte) bool { return string(b) == body })
+	r.Expect("api/status", func(b []byte) bool { return string(b) == "200" })
+	r.Expect("api/trailers", func(b []byte) bool { return string(b) == "{}" })
+	if !r.Check() {
+		t.Errorf("headers and body that fill WithMaxBytes(100) failed: %q", p.messages)
+	}
+	p.finish()
+}

@@ -12,7 +12,7 @@ import (
 const httpSinks = 4
 
 type response struct {
-	recorder                        *Recorder
+	recorder *Recorder
 	// name is the HTTP name, or "" for a writer past the response limit.
 	name                            string
 	body, headers, trailers, status *stream
@@ -125,8 +125,15 @@ func (w *response) finalize() {
 	if w.code == 0 {
 		w.commit(http.StatusOK)
 	}
-	w.recordHeaders(w.trailers, w.trailerSnapshot())
-	w.recorder.capture(w.status, []byte(strconv.Itoa(w.code)))
+	trailers := w.trailerSnapshot()
+	if len(trailers) == 0 {
+		// The empty object and the status code have a fixed size, so they
+		// are kept without using the byte limit the handler's output fills.
+		w.trailers.data = append(w.trailers.data, "{}"...)
+	} else {
+		w.recordHeaders(w.trailers, trailers)
+	}
+	w.status.data = append(w.status.data, strconv.Itoa(w.code)...)
 }
 
 // trailersChanged reports whether the trailers in the Header map differ from

@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"strconv"
 )
 
-// ExpectJSON requires count objects at path, in JSON or NDJSON, whose string
-// fields equal every entry of fields, such as {"code": "signing_failed"}. It
+// ExpectJSON requires count objects at path, in JSON or NDJSON, whose fields
+// equal every entry of fields, such as {"code": "signing_failed"}. A string
+// field matches its text, a number its exact lexeme ("500", "1.50") and a
+// boolean "true" or "false"; null, objects and arrays never match. It
 // checks that the information needed to investigate a failure arrived, not
 // only that the secret is absent. Count must be positive and fields nonempty.
 // Invalid JSON, duplicate object keys and nesting deeper than 64 fail, even
@@ -59,9 +62,23 @@ func jsonAtPath(value any, path []string) any {
 	return value
 }
 
+// hasFields compares each wanted text with a string field, the exact lexeme of
+// a number, as slog and HTTP logs write status codes and counts, or true and
+// false. Null, objects and arrays never match.
 func hasFields(object map[string]any, want map[string]string) bool {
 	for key, value := range want {
-		if got, ok := object[key].(string); !ok || got != value {
+		var got string
+		switch field := object[key].(type) {
+		case string:
+			got = field
+		case json.Number:
+			got = field.String()
+		case bool:
+			got = strconv.FormatBool(field)
+		default:
+			return false
+		}
+		if got != value {
 			return false
 		}
 	}

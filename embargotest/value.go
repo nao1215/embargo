@@ -38,19 +38,22 @@ func CheckValue(tb testing.TB, construct func(canary string) any) (safe bool) {
 	}()
 	value := construct(defaultCanary)
 	completed = true
-	needles := representations([]byte(defaultCanary))
-	safe = checkValuePaths(tb, "", value, needles)
+	// The default policy holds the canary representations and the scanner
+	// New uses, so a type that cannot hold the canary, such as a card number
+	// that accepts only digits, still fails when it prints what it holds.
+	policy := newPolicy(defaultTimeout, nil)
+	safe = checkValuePaths(tb, "", value, policy)
 	// Only one level is followed: a pointer to a pointer already fails the
 	// direct fmt paths, which print an address diagnostic.
 	if pointer := reflect.ValueOf(value); pointer.Kind() == reflect.Pointer && !pointer.IsNil() {
-		safe = checkValuePaths(tb, "pointee/", pointer.Elem().Interface(), needles) && safe
+		safe = checkValuePaths(tb, "pointee/", pointer.Elem().Interface(), policy) && safe
 	}
 	return safe
 }
 
 // checkValuePaths writes value through every path and reports each failure
 // with prefix before the path name.
-func checkValuePaths(tb testing.TB, prefix string, value any, needles [][]byte) bool {
+func checkValuePaths(tb testing.TB, prefix string, value any, policy *policy) bool {
 	tb.Helper()
 	// A field/ path wraps the value in an exported struct field first. The
 	// field holds a copy, as a struct literal or a log argument would.
@@ -67,12 +70,40 @@ func checkValuePaths(tb testing.TB, prefix string, value any, needles [][]byte) 
 			safe = false
 			continue
 		}
-		if containsCanary(data, needles) {
-			tb.Error("embargotest: value leaked through " + name)
+		// fmt/unexported paths bypass output methods and print internal
+		// pointers, such as a Secret's sealed value, so only the canary is
+		// searched there.
+		if leaked, kinds := valueLeak(data, policy, !strings.HasPrefix(path, "fmt/unexported/")); leaked {
+			tb.Error("embargotest: value leaked through " + name + kinds)
 			safe = false
 		}
 	}
 	return safe
+}
+
+// valueLeak reports whether data holds the canary or, when scan is set, a
+// detector finding. For
+// findings, kinds is " (" plus their sorted printable kinds and ")"; the
+// canary needs no kind, and a failed scan is reported as "scanner failed".
+func valueLeak(data []byte, policy *policy, scan bool) (leaked bool, kinds string) {
+	if containsCanary(data, policy.needles) {
+		return true, ""
+	}
+	if !scan {
+		return false, ""
+	}
+	findings, failed := policy.scanFindings(data)
+	if failed {
+		return true, " (scanner failed)"
+	}
+	if len(findings) == 0 {
+		return false, ""
+	}
+	names := make([]string, 0, len(findings))
+	for _, f := range findings {
+		names = append(names, policy.printableKind(f.Kind))
+	}
+	return true, " (" + sortedNames(names) + ")"
 }
 
 func formatValue(path string, value any) (data []byte, ok bool) {

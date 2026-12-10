@@ -114,3 +114,28 @@ func TestJSONErrorPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestExpectJSONMatchesScalarLexemes(t *testing.T) {
+	t.Parallel()
+	const record = `{"msg":"request","status":500,"latency":1.50,"retry":false,"user":null}` + "\n"
+	for _, tc := range []struct {
+		fields map[string]string
+		name   string
+		want   bool
+	}{
+		{map[string]string{"msg": "request", "status": "500"}, "an integer by its text", true},
+		{map[string]string{"latency": "1.50"}, "a decimal by its exact lexeme", true},
+		{map[string]string{"latency": "1.5"}, "a decimal by another spelling", false},
+		{map[string]string{"retry": "false"}, "a boolean", true},
+		{map[string]string{"status": "200"}, "a number given as a different number", false},
+		{map[string]string{"user": "null"}, "null is not the text null", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			matches, valid := jsonMatches([]byte(record), nil, tc.fields)
+			if got := valid && matches == 1; got != tc.want {
+				t.Errorf("jsonMatches(%v) matched = %v, want %v", tc.fields, got, tc.want)
+			}
+		})
+	}
+}

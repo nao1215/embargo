@@ -34,7 +34,7 @@ func TestDetectorPolicy(t *testing.T) {
 		{name: "default detects email", text: "alice@example.com"},
 		{name: "kind allowance", opts: []Option{WithAllowedKinds(embargo.KindEmail)}, text: "alice@example.com", pass: true},
 		{name: "exact value allowance", opts: []Option{WithAllowedValues("alice@example.com")}, text: "alice@example.com", pass: true},
-		{name: "value is case sensitive", opts: []Option{WithAllowedValues("ALICE@example.com")}, text: "alice@example.com"},
+		{name: "an email allowance ignores case", opts: []Option{WithAllowedValues("ALICE@example.com")}, text: "alice@example.com", pass: true},
 		{name: "selected scanner", opts: []Option{WithScanner(embargo.NewScanner(embargo.WithKinds(embargo.KindPAN)))}, text: "alice@example.com", pass: true},
 		//nolint:goconst // Independent scenarios keep their fixture and expected error literals local.
 		{name: "nil scanner", opts: []Option{WithScanner(nil)}, text: "accepted"},
@@ -314,6 +314,34 @@ func TestFailureLocatesFindingsByLineAndColumn(t *testing.T) {
 			if !slices.Contains(p.messages, want) {
 				t.Errorf("messages = %q, want one of them %q", p.messages, want)
 			}
+		})
+	}
+}
+
+func TestAllowedValuesIgnoreCaseOnlyWhereKindsDo(t *testing.T) {
+	t.Parallel()
+	const checksummed = "0x52908400098527886E0F7030069857D2E4169EE7"
+	for _, tc := range []struct {
+		name, allowed, output string
+		pass                  bool
+	}{
+		{"EIP-55 address allowed by its lower-case form", strings.ToLower(checksummed), "payout " + checksummed, true},
+		{"lower-case address allowed by its EIP-55 form", checksummed, "payout " + strings.ToLower(checksummed), true},
+		{"email domain in another case", "alice@example.com", "user Alice@Example.COM", true},
+		{"IPv6 address in another case", "2001:db8::abcd", "peer 2001:DB8::ABCD", true},
+		{"IBAN in lower case", "DE89370400440532013000", "iban de89370400440532013000", true},
+		{"credential differing only in case stays a finding", "password=Hunter2abc", "password=hunter2abc", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &probeTB{TB: t}
+			r := New(p, WithScanner(embargo.NewScanner(embargo.WithAll())), WithAllowedValues(tc.allowed))
+			write(t, r, "app.log", []byte(tc.output))
+			r.Expect("app.log", func([]byte) bool { return true })
+			if got := r.Check(); got != tc.pass {
+				t.Errorf("Check() = %v, want %v; messages %q", got, tc.pass, p.messages)
+			}
+			p.finish()
 		})
 	}
 }

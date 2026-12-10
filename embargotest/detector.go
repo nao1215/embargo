@@ -45,8 +45,11 @@ func (o kindsOption) apply(p *policy) bool {
 }
 
 // WithAllowedValues allows exact nonempty values in original captured bytes, across kinds.
-// Matching is case-sensitive, without decoding or normalization. The slice is copied.
-// Allowances accumulate and do not bypass canary checks.
+// Matching is case-sensitive, without decoding or normalization, except for
+// kinds whose values mean the same in any ASCII case: eth (an EIP-55 checksum
+// address and its lower-case form), email, ipaddr, iban and swiftbic, which
+// compare case-insensitively. The slice is copied. Allowances accumulate and
+// do not bypass canary checks.
 func WithAllowedValues(values ...string) Option { return append(valuesOption(nil), values...) }
 
 func (o valuesOption) apply(p *policy) bool {
@@ -55,8 +58,20 @@ func (o valuesOption) apply(p *policy) bool {
 			return false
 		}
 		p.allowedValues[value] = true
+		p.allowedFolded[strings.ToLower(value)] = true
 	}
 	return true
+}
+
+// caseInsensitiveKind reports kinds whose values are the same in any ASCII
+// case, so an allowed value matches every spelling of it.
+func caseInsensitiveKind(kind embargo.Kind) bool {
+	return kind == embargo.KindETH || kind == embargo.KindEmail || kind == embargo.KindIPAddr || kind == embargo.KindIBAN || kind == embargo.KindSWIFTBIC
+}
+
+// allowed reports whether a finding's value is allowed by kind or value.
+func (p *policy) allowed(kind embargo.Kind, value string) bool {
+	return p.allowedKinds[kind] || p.allowedValues[value] || caseInsensitiveKind(kind) && p.allowedFolded[strings.ToLower(value)]
 }
 
 func (p *policy) scan(data []byte) (found, failed bool) {
@@ -74,7 +89,7 @@ func (p *policy) scanFindings(data []byte) (findings []embargo.Finding, failed b
 	all := p.scanner.Scan(data)
 	findings = all[:0]
 	for _, f := range all {
-		if !p.allowedKinds[f.Kind] && !p.allowedValues[string(data[f.Start:f.End])] {
+		if !p.allowed(f.Kind, string(data[f.Start:f.End])) {
 			findings = append(findings, f)
 		}
 	}
@@ -222,7 +237,8 @@ func kindPositions(r *Recorder, kinds map[embargo.Kind][]string) string {
 
 // comparePositions orders "line L column C" texts by line, then column.
 func comparePositions(a, b string) int {
-	return cmp.Or(cmp.Compare(positionNumber(a, 1), positionNumber(b, 1)), cmp.Compare(positionNumber(a, 3), positionNumber(b, 3)))
+	const lineWord, columnWord = 1, 3
+	return cmp.Or(cmp.Compare(positionNumber(a, lineWord), positionNumber(b, lineWord)), cmp.Compare(positionNumber(a, columnWord), positionNumber(b, columnWord)))
 }
 
 // positionNumber returns the number at word index of a position text.

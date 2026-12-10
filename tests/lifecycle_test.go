@@ -121,10 +121,10 @@ func TestPipeTransfer(t *testing.T) {
 }
 
 // transferStdout sends a duplicate of this process's stdout to the supervising
-// test over pipe.sock in the working directory.
+// test over pipe.sock in the child's temporary directory.
 func transferStdout(t *testing.T) {
 	t.Helper()
-	connection, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: "pipe.sock", Net: "unix"})
+	connection, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: filepath.Join(os.TempDir(), "pipe.sock"), Net: "unix"})
 	if err != nil {
 		t.Fatal("fixture connection failed")
 	}

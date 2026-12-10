@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,5 +270,24 @@ func TestCheckValueTriesAnExportedStructField(t *testing.T) {
 		if !strings.Contains(messages, "leaked through "+path) {
 			t.Errorf("missing %s in %s", path, messages)
 		}
+	}
+}
+
+// cardNumber accepts only digits, so CheckValue's canary cannot be stored in
+// it; its methods print the number, as a careless card type would.
+type cardNumber struct{ digits string }
+
+func (c cardNumber) String() string               { return "card " + c.digits }
+func (c cardNumber) MarshalText() ([]byte, error) { return []byte(c.digits), nil }
+
+func TestCheckValueDetectsAValueThatIsNotTheCanary(t *testing.T) {
+	t.Parallel()
+	p := &valueProbe{TB: t}
+	safe := CheckValue(p, func(string) any { return cardNumber{digits: "4111111111111111"} })
+	if safe {
+		t.Fatal("a card type that prints its number passed")
+	}
+	if !slices.Contains(p.messages, "embargotest: value leaked through fmt/%v (pan)") {
+		t.Errorf("messages = %q, want the fmt/%%v path with kind pan", p.messages)
 	}
 }
