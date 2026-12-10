@@ -1,1 +1,1 @@
-embargotest: package leak or scanner failure on stdout; active tests: TestPackageOutput
+embargotest: leak on stdout (fake secret); withheld 1 line; active tests: TestPackageOutput

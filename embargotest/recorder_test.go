@@ -378,6 +378,7 @@ type guardState struct {
 	Sizes         []int  `json:"sizes"`
 	Leaks         []int  `json:"leaks"`
 	Replay        []int  `json:"replay"`
+	Withheld      []int  `json:"withheld"`
 	Phase         int    `json:"phase"`
 	Overflow      bool   `json:"overflow"`
 	Timeout       bool   `json:"timeout"`

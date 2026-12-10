@@ -112,7 +112,8 @@ func (o maxBytesOption) apply(p *policy) bool {
 }
 
 // WithTimeout sets a positive bound on each Run child process, 5 seconds by
-// default, and on the whole test binary under Guard, 5 minutes by default. Run
+// default, and on the whole test binary under Guard, by default one minute past
+// a nonzero -test.timeout or 5 minutes without one. Run
 // also stops at its context's deadline when that comes first. It does not
 // interrupt in-process encoding or scanner callbacks.
 func WithTimeout(d time.Duration) Option { return timeoutOption(d) }

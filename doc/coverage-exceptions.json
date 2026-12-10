@@ -15,16 +15,16 @@
   },
   {
     "file": "embargotest/guard.go",
-    "start": 139,
-    "end": 141,
+    "start": 255,
+    "end": 257,
     "sha256": "1ba08dfeb6709927ede9415e871646cdedb853667b1439ceeb9739b0b7f9c190",
     "reason": "The emergency stderr write has no injectable sink; closing process-wide stderr would interfere with parallel tests. Real child failure diagnostics and replay errors are asserted separately."
   },
   {
     "file": "embargotest/guard.go",
-    "start": 53,
-    "end": 54,
-    "sha256": "22b34bd1a8a13aa643bc5565de4a755f53631e91668b36bb7d8086bd3ba37eef",
+    "start": 80,
+    "end": 81,
+    "sha256": "ac1bb0c8d1d7d3391956a06d13f49d434da763b4ca4c30c311bd39d26804ebc8",
     "reason": "The TestMain parent branch runs in compiled child fixtures; argument forwarding, safe replay and leak rejection are asserted by TestPackageGuard."
   },
   {

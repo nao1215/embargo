@@ -21,7 +21,7 @@ func TestGuardNamesAtLeak(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			data := []byte(tc.frames + defaultCanary + "\n--- PASS: TestLive (0.00s)\n=== RUN   TestLater\n")
-			capture := &guardCapture{data: [2][]byte{data, nil}}
+			capture := guardCaptured(t, data)
 			got := guardTests(capture, 0, []embargo.Finding{{Start: len(tc.frames), End: len(tc.frames) + len(defaultCanary)}}, guardPolicy(nil))
 			if got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
@@ -93,7 +93,7 @@ func TestGuardCanaryRangesCoverRepeatedAndFinalBytes(t *testing.T) {
 func TestGuardBlankLinesDoNotHideLaterFrames(t *testing.T) {
 	t.Parallel()
 	data := []byte("\n=== RUN   TestAfterBlank\nleak")
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	got := guardTests(capture, 0, []embargo.Finding{{Start: len(data) - 4, End: len(data)}}, guardPolicy(nil))
 	if got != "TestAfterBlank" {
 		t.Fatal(got)
@@ -103,7 +103,7 @@ func TestGuardBlankLinesDoNotHideLaterFrames(t *testing.T) {
 func TestGuardFrameEndingAtLeakIsNotYetComplete(t *testing.T) {
 	t.Parallel()
 	data := []byte("=== RUN   TestBeforeNewline\n")
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	got := guardTests(capture, 0, []embargo.Finding{{Start: len(data) - 1, End: len(data)}}, guardPolicy(nil))
 	if got != "[unavailable]" {
 		t.Fatal(got)
@@ -140,7 +140,7 @@ func TestGuardJoinedNamesCannotRecreateCanary(t *testing.T) {
 	t.Parallel()
 	const canary = "TestAlpha, TestBeta"
 	data := []byte("=== RUN   TestAlpha\n=== RUN   TestBeta\n" + canary)
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	policy := guardPolicy([]Option{WithCanary([]byte(canary))})
 	got := guardTests(capture, 0, []embargo.Finding{{Start: len(data) - len(canary), End: len(data)}}, policy)
 	if got != "[redacted test name]" {
@@ -162,7 +162,7 @@ func TestGuardValidatesEachDistinctNameOnce(t *testing.T) {
 	detector := &countingNameDetector{}
 	policy := guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(detector)))})
 	data := []byte("=== RUN   TestOnce\n" + strings.Repeat("x", 100))
-	capture := &guardCapture{data: [2][]byte{data, nil}}
+	capture := guardCaptured(t, data)
 	findings := make([]embargo.Finding, 100)
 	for i := range findings {
 		findings[i] = embargo.Finding{Start: len(data) - 100 + i, End: len(data) - 99 + i}
@@ -186,7 +186,7 @@ func TestGuardJoinedNamesAreScanned(t *testing.T) {
 	t.Parallel()
 	frames := "=== RUN   TestA\n=== RUN   TestB\n"
 	policy := guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(joinedNameDetector{})))})
-	capture := &guardCapture{data: [2][]byte{[]byte(frames + "leak"), nil}}
+	capture := guardCaptured(t, []byte(frames+"leak"))
 	if guardTests(capture, 0, []embargo.Finding{{Start: len(frames), End: len(frames) + 4}}, policy) != "[redacted test name]" {
 		t.Fatal("joined-name detector bypassed")
 	}
@@ -213,7 +213,7 @@ func TestGuardFindsEscapedCanary(t *testing.T) {
 				planted = "fake+'\"-secret\n-0123456789"
 			}
 			policy := guardPolicy([]Option{WithCanary([]byte(planted)), WithScanner(embargo.NewScanner(embargo.WithKinds()))})
-			capture := &guardCapture{data: [2][]byte{[]byte(tc.output), nil}}
+			capture := guardCaptured(t, []byte(tc.output))
 			leaks, failed := guardLeaks(capture.data[0], policy)
 			if failed || len(leaks) == 0 {
 				t.Fatalf("escaped canary missed in %q", tc.output)
@@ -263,4 +263,15 @@ func TestGuardDecodedLinesSkipOnlyLinesWithRawSpans(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+}
+
+// guardCaptured returns a capture that received stdout through its writer,
+// as the child's pipe delivers it.
+func guardCaptured(t *testing.T, stdout []byte) *guardCapture {
+	t.Helper()
+	capture := &guardCapture{maxBytes: defaultMaxBytes}
+	if _, err := (&guardStream{capture: capture, index: 0}).Write(stdout); err != nil {
+		t.Fatal(err)
+	}
+	return capture
 }
