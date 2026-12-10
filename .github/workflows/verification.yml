@@ -71,7 +71,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.quint
-          key: quint-0.33.1-apalache-0.62.4-linux-x64
+          key: quint-0.35.0-apalache-0.62.4-linux-x64
       - name: Verify models and regenerate bounded traces
         env:
           JAVA_TOOL_OPTIONS: '-Xmx768m -XX:ActiveProcessorCount=4'

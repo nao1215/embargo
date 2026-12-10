@@ -51,7 +51,7 @@ def main():
                     raise RuntimeError('Guard replay misses safe output')
                 if not any(state['withheld'] for trace in traces for state in trace):
                     raise RuntimeError('Guard replay misses withheld lines')
-        result = {'toolchain': 'quint 0.33.1 / Apalache 0.62.4', 'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(), 'traces': traces}
+        result = {'toolchain': 'quint 0.35.0 / Apalache 0.62.4', 'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(), 'traces': traces}
         rendered = json.dumps(result, sort_keys=True, separators=(',', ':')) + '\n'
         target = MODELS / (name + '.json')
         if args.check:
