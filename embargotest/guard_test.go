@@ -359,8 +359,14 @@ func TestGuardModelChild(t *testing.T) {
 			// wait for the kill that bounds Guard, so no goroutine dump
 			// changes the modeled stderr size.
 			signal.Ignore()
-			// Far beyond the parent's 100 ms deadline, but bounded, so a child
-			// whose parent was killed (for example by a mutation timeout) exits.
+			// Tell the parent the modeled output is written, so its deadline
+			// does not race with this process starting on a slow runner.
+			// #nosec G703 -- The parent test names a file in its own temporary directory.
+			if err := os.WriteFile(os.Getenv("EMBARGO_MODEL_READY"), nil, 0o600); err != nil {
+				os.Exit(6)
+			}
+			// Bounded, so a child whose parent was killed (for example by a
+			// mutation timeout) exits.
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			<-ctx.Done()
 			cancel()
@@ -371,6 +377,30 @@ func TestGuardModelChild(t *testing.T) {
 		}
 	}
 	os.Exit(0)
+}
+
+// deadlineAfterFile returns a context that ends once path exists, as Guard's
+// deadline would after the child wrote its output, or after ten seconds.
+func deadlineAfterFile(t *testing.T, path string) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	go func() {
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := os.Stat(path); err == nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx
 }
 
 //nolint:gocognit,paralleltest,tparallel // Replay each trace sequentially; child timing and process-wide pipes are part of the model.
@@ -404,13 +434,12 @@ func TestQuintGuardReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := t.Context()
+			ready := filepath.Join(t.TempDir(), "ready")
 			if last.Timeout {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
-				defer cancel()
+				ctx = deadlineAfterFile(t, ready)
 			}
 			cmd := exec.CommandContext(ctx, executable, "-test.run=^TestGuardModelChild$")
-			cmd.Env = append(os.Environ(), "EMBARGO_MODEL_CHILD="+string(raw))
+			cmd.Env = append(os.Environ(), "EMBARGO_MODEL_CHILD="+string(raw), "EMBARGO_MODEL_READY="+ready)
 			policy := guardPolicy([]Option{WithMaxBytes(128), WithTimeout(time.Second)})
 			if last.ScannerFailed {
 				policy.scanner = embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(&panickingGuardDetector{}))
