@@ -569,3 +569,31 @@ func TestGuardStripsOnlyItsOwnFraming(t *testing.T) {
 		t.Fatalf("open tests: %q", got)
 	}
 }
+
+func TestGuardParseFlagsWithShortBooleanFlag(t *testing.T) {
+	t.Parallel()
+	short := flag.NewFlagSet("short", flag.ContinueOnError)
+	short.Bool("x", false, "a one-letter boolean flag")
+	short.Bool("test.v", false, "verbose")
+	if got := guardParseFlags([]string{"-x", verboseFlag}, short.Lookup); !got.verbose {
+		t.Fatal("a two-byte flag ended parsing")
+	}
+}
+
+func TestGuardEmptyStderrWriteIsNotOutput(t *testing.T) {
+	t.Parallel()
+	capture := &guardCapture{maxBytes: 64}
+	stdout := &guardStream{capture: capture, index: 0}
+	stderr := &guardStream{capture: capture, index: 1}
+	for _, step := range []struct {
+		stream *guardStream
+		data   string
+	}{{stdout, "=== RUN   TestQuiet\n"}, {stderr, ""}, {stdout, "--- PASS: TestQuiet (0.00s)\n"}} {
+		if _, err := step.stream.Write([]byte(step.data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(capture.stderrWrites) != 0 || len(capture.spans) != 0 {
+		t.Fatalf("an empty write kept state: writes %v, spans %v", capture.stderrWrites, capture.spans)
+	}
+}

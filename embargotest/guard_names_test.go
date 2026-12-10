@@ -275,3 +275,44 @@ func guardCaptured(t *testing.T, stdout []byte) *guardCapture {
 	}
 	return capture
 }
+
+func TestGuardCanaryStartIsTheLastStartHoldingIt(t *testing.T) {
+	t.Parallel()
+	needles := guardPolicy(nil).needles
+	data := []byte("ab" + defaultCanary)
+	if got := guardCanaryStart(data, needles); got != 2 {
+		t.Fatalf("got %d, want 2", got)
+	}
+}
+
+func TestGuardStderrLeakBeforeAStartIsNotThatTest(t *testing.T) {
+	t.Parallel()
+	capture := &guardCapture{maxBytes: 4096}
+	stdout := &guardStream{capture: capture, index: 0}
+	stderr := &guardStream{capture: capture, index: 1}
+	for _, step := range []struct {
+		stream *guardStream
+		data   string
+	}{{stdout, "=== RUN   TestFirst\n"}, {stderr, "oops"}, {stdout, "=== RUN   TestNext\n"}} {
+		if _, err := step.stream.Write([]byte(step.data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := guardTests(capture, 1, []embargo.Finding{{Start: 0, End: 4}}, guardPolicy(nil)); got != "TestFirst" {
+		t.Fatalf("got %q, want TestFirst", got)
+	}
+}
+
+// unavailableNames is the diagnostic when no test was active at a leak.
+const unavailableNames = "[unavailable]"
+
+func TestGuardStrippedEndFrameDoesNotOwnTheNextLine(t *testing.T) {
+	t.Parallel()
+	capture := &guardCapture{policy: guardPolicy(nil), maxBytes: 4096, strip: true}
+	if _, err := (&guardStream{capture: capture, index: 0}).Write([]byte("=== RUN   TestDone\nx\n--- PASS: TestDone (0.00s)\noops\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := guardTests(capture, 0, []embargo.Finding{{Start: 2, End: 6}}, guardPolicy(nil)); got != unavailableNames {
+		t.Fatalf("a leak after the stripped end frame was attributed to %q", got)
+	}
+}

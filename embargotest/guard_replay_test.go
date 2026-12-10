@@ -3,6 +3,7 @@ package embargotest
 import (
 	"bytes"
 	"html"
+	"io"
 	"slices"
 	"testing"
 
@@ -132,5 +133,25 @@ func TestGuardWithholdChecksTheReplayAgain(t *testing.T) {
 	want := "[embargotest: withheld line: alpha_kind]\n[embargotest: withheld line: beta_kind]\nthird\n"
 	if string(got.data) != want || got.lines != 2 || !slices.Equal(got.kinds, []string{"alpha_kind", "beta_kind"}) || len(got.leaks) != 1 {
 		t.Fatalf("got %+v (%q)", got, got.data)
+	}
+}
+
+// boomDetector panics on input holding "boom", so only that stream fails.
+type boomDetector struct{}
+
+func (boomDetector) Scan(data []byte) []embargo.Finding {
+	if bytes.Contains(data, []byte("boom")) {
+		panic("scanner failure")
+	}
+	return nil
+}
+
+func TestGuardReplayContinuesAfterAScannerFailure(t *testing.T) {
+	t.Parallel()
+	capture := &guardCapture{data: [2][]byte{[]byte("boom\n"), []byte("safe diagnostic\n")}}
+	policy := guardPolicy([]Option{WithScanner(embargo.NewScanner(embargo.WithKinds(), embargo.WithDetector(boomDetector{})))})
+	var stdout, stderr bytes.Buffer
+	if code := guardReplay(capture, policy, [2]io.Writer{&stdout, &stderr}); code != 1 || stdout.Len() != 0 || stderr.String() != "safe diagnostic\n" {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 }
