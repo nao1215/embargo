@@ -15,8 +15,8 @@
   },
   {
     "file": "embargotest/guard.go",
-    "start": 258,
-    "end": 260,
+    "start": 267,
+    "end": 269,
     "sha256": "1ba08dfeb6709927ede9415e871646cdedb853667b1439ceeb9739b0b7f9c190",
     "reason": "The emergency stderr write has no injectable sink; closing process-wide stderr would interfere with parallel tests. Real child failure diagnostics and replay errors are asserted separately."
   },
