@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -271,12 +272,53 @@ func comparisonEvents() map[string][]slog.Attr {
 	return events
 }
 
+// comparisonReverseEnv names the variable with which comparison_docs.py runs
+// every other measurement round in reverse case order, so warm-up and drift
+// during a round do not always fall on the same library.
+const comparisonReverseEnv = "EMBARGO_COMPARISON_REVERSE"
+
+// comparisonOrder returns names in the order of the current measurement round.
+func comparisonOrder(names ...string) []string {
+	if os.Getenv(comparisonReverseEnv) == "1" {
+		slices.Reverse(names)
+	}
+	return names
+}
+
+// comparisonBench is one named sub-benchmark.
+type comparisonBench struct {
+	run  func(*testing.B)
+	name string
+}
+
+// runComparisonCases runs cases in the order of the current measurement round.
+func runComparisonCases(b *testing.B, cases ...comparisonBench) {
+	b.Helper()
+	if os.Getenv(comparisonReverseEnv) == "1" {
+		slices.Reverse(cases)
+	}
+	for _, c := range cases {
+		b.Run(c.name, c.run)
+	}
+}
+
+func TestComparisonOrderAlternates(t *testing.T) {
+	t.Setenv(comparisonReverseEnv, "")
+	if got := comparisonOrder("a", "b", "c"); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("forward round = %q", got)
+	}
+	t.Setenv(comparisonReverseEnv, "1")
+	if got := comparisonOrder("a", "b", "c"); !slices.Equal(got, []string{"c", "b", "a"}) {
+		t.Fatalf("reverse round = %q", got)
+	}
+}
+
 func BenchmarkComparison(b *testing.B) {
 	events := comparisonEvents()
-	for _, name := range []string{comparisonFlat, comparisonNested, comparisonMap, comparisonClean, comparisonLarge} {
+	for _, name := range comparisonOrder(comparisonFlat, comparisonNested, comparisonMap, comparisonClean, comparisonLarge) {
 		attrs := events[name]
 		b.Run(name, func(b *testing.B) {
-			for _, mode := range []string{scenarioPlain, comparisonMasqName, comparisonEmbargoName, comparisonEmbargoDefault, comparisonMaskerName, comparisonPIIShieldName, comparisonFerretName} {
+			for _, mode := range comparisonOrder(scenarioPlain, comparisonMasqName, comparisonEmbargoName, comparisonEmbargoDefault, comparisonMaskerName, comparisonPIIShieldName, comparisonFerretName) {
 				b.Run(mode, func(b *testing.B) {
 					logger := slog.New(speedHandler(mode, io.Discard))
 					ctx := context.Background()
@@ -294,7 +336,7 @@ func BenchmarkComparison(b *testing.B) {
 func BenchmarkStructuredPath(b *testing.B) {
 	scanner := comparisonScanner()
 	value := comparisonUser{comparisonID, comparisonEmail, comparisonPassword, comparisonRecovery, 17}
-	for _, mode := range []string{"old_string", "json_shape"} {
+	for _, mode := range comparisonOrder("old_string", "json_shape") {
 		b.Run(mode, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -431,7 +473,7 @@ func TestComparisonOtherLibraries(t *testing.T) {
 
 func BenchmarkComparisonFormatter(b *testing.B) {
 	events := comparisonEvents()
-	for _, name := range []string{comparisonFlat, comparisonNested, comparisonMap, comparisonClean, comparisonLarge} {
+	for _, name := range comparisonOrder(comparisonFlat, comparisonNested, comparisonMap, comparisonClean, comparisonLarge) {
 		attrs := events[name]
 		b.Run(name, func(b *testing.B) {
 			logger := slog.New(formatterHandler(io.Discard))
@@ -449,27 +491,26 @@ func BenchmarkComparisonText(b *testing.B) {
 	engine := godlpEngine(b)
 	scanner := embargo.NewScanner(embargo.WithKinds(embargo.KindEmail, embargo.KindPAN, embargo.KindIPAddr, embargo.KindJPPhone))
 	text := "email alice@example.com; credit card 4111111111111111; IP 192.0.2.1; phone 03-1234-5678"
-	b.Run(comparisonDLPName, func(b *testing.B) {
+	runComparisonCases(b, comparisonBench{name: comparisonDLPName, run: func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			if _, _, err := engine.Deidentify(text); err != nil {
 				b.Fatal(err)
 			}
 		}
-	})
-	b.Run(comparisonEmbargoName, func(b *testing.B) {
+	}}, comparisonBench{name: comparisonEmbargoName, run: func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			_ = embargo.Mask(text, scanner.ScanString(text))
 		}
-	})
+	}})
 }
 
 func BenchmarkComparisonStruct(b *testing.B) {
 	value := comparisonUser{comparisonID, comparisonEmail, comparisonPassword, comparisonRecovery, 17}
 	copyMasker := comparisonMasker()
 	scanner := comparisonScanner()
-	b.Run("go_mask", func(b *testing.B) {
+	runComparisonCases(b, comparisonBench{name: "go_mask", run: func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			safe, err := copyMasker.Mask(value)
@@ -480,8 +521,7 @@ func BenchmarkComparisonStruct(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-	})
-	b.Run(comparisonEmbargoName, func(b *testing.B) {
+	}}, comparisonBench{name: comparisonEmbargoName, run: func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			// #nosec G117 -- The benchmark deliberately encodes synthetic fields before masking them.
@@ -494,7 +534,7 @@ func BenchmarkComparisonStruct(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-	})
+	}})
 }
 
 type comparisonObservation struct {

@@ -16,7 +16,14 @@ from doc_figures import SVG
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOC = ROOT / "doc"
-COMMAND = ["go", "-C", "tests", "test", "-run", "^$", "-bench", "^Benchmark(Comparison|StructuredPath)", "-benchmem", "-benchtime=200ms", "-count=10", "."]
+COMMAND = ["go", "-C", "tests", "test", "-run", "^$", "-bench", "^Benchmark(Comparison|StructuredPath)", "-benchmem", "-benchtime=200ms", "-count=1", "."]
+# ROUNDS runs of COMMAND give each case ten samples. Every other run lists the
+# cases in reverse, so warm-up and drift do not always fall on one library.
+ROUNDS = 10
+
+
+def round_env(env, index):
+    return dict(env, EMBARGO_COMPARISON_REVERSE="1") if index % 2 else dict(env)
 
 
 def full_source_hash():
@@ -78,7 +85,7 @@ def runtime_modules(env):
 def measure():
     env = dict(os.environ, GOMAXPROCS="1", GOTOOLCHAIN="go1.26.11")
     subprocess.run(["go", "-C", "tests", "test", "-run", "^Test(Comparison(Correctness|OtherLibraries|Scenarios|MaskerAdapters)|LeakScenarios)$", "-count=1", "."], cwd=ROOT, env=dict(env, UPDATE_DOCS="1"), check=True)
-    raw = subprocess.check_output(COMMAND, cwd=ROOT, env=env, text=True)
+    raw = "".join(subprocess.check_output(COMMAND, cwd=ROOT, env=round_env(env, i), text=True) for i in range(ROUNDS))
     (DOC / "comparison.raw.txt").write_text(raw, encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="embargo-benchstat-") as tmp:
         files = []
@@ -102,7 +109,7 @@ def measure():
         "benchmarks": parse(raw),
         "scenarios_sha256": hashlib.sha256((DOC/"comparison-scenarios.json").read_bytes()).hexdigest(),
         "date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
-        "command": "GOMAXPROCS=1 GOTOOLCHAIN=go1.26.11 " + shlex.join(COMMAND),
+        "command": str(ROUNDS) + " rounds of GOMAXPROCS=1 GOTOOLCHAIN=go1.26.11 " + shlex.join(COMMAND) + ", with EMBARGO_COMPARISON_REVERSE=1 on every other round",
         "go": subprocess.check_output(["go", "version"], env=env, text=True).strip(),
         "source_sha256": source_hash(),
         "full_source_sha256": full_source_hash(),
@@ -122,7 +129,7 @@ def rendered(raw, meta):
     text = "| Benchmark | ns/op | B/op | allocs/op |\n|---|---:|---:|---:|\n"
     for name, values in rows.items():
         text += f"| {name.removeprefix('Benchmark')} | {values['ns/op']:,.1f} | {values['B/op']:,.0f} | {values['allocs/op']:,.0f} |\n"
-    text += f"\nMeasured {meta['date']} with {meta['go']}, Linux/amd64, {meta['cpu']}; GOMAXPROCS=1, ten 200 ms samples per case. Construction is outside the timed loop; JSON encoding and masking are included. Source and dependency fingerprints, CPU affinity and command are in [comparison.json](comparison.json).\n"
+    text += f"\nMeasured {meta['date']} with {meta['go']}, Linux/amd64, {meta['cpu']}; GOMAXPROCS=1, ten 200 ms samples per case from ten runs that alternate the case order. Construction is outside the timed loop; JSON encoding and masking are included. Source and dependency fingerprints, CPU affinity and command are in [comparison.json](comparison.json).\n"
     shape_ratio = rows["BenchmarkStructuredPath/json_shape"]["ns/op"] / rows["BenchmarkStructuredPath/old_string"]["ns/op"]
     default_cost = [1 / factor for factor in time_factors(rows, "embargo", "embargo-default")]
     text += ("\nEach library is timed against an embargo configuration of similar detection breadth. masq and go-masker are given email and card rules and ferret-scan is narrowed to its EMAIL and CREDIT_CARD checks, so `embargo` selects KindEmail and KindPAN. pii-shield cannot turn its built-in detectors off, so `embargo-default` runs the default scanner against it. The scenario and leak tables use ferret-scan with every check. "
