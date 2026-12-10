@@ -63,6 +63,12 @@ func (r *Recorder) run(ctx context.Context, executable, helper string, wantExit 
 	if (waitErr != nil && !errors.As(waitErr, &exitErr)) || !stdoutCopy.complete || !stderrCopy.complete {
 		return r.runFailure("embargotest: child output incomplete")
 	}
+	return r.childResult(stdout, start, helper, cmd.ProcessState.ExitCode(), wantExit)
+}
+
+// childResult checks that the helper's start marker follows offset start in
+// stdout and that the child exited with wantExit, naming whichever failed.
+func (r *Recorder) childResult(stdout *stream, start int, helper string, code, wantExit int) error {
 	r.mu.Lock()
 	started := bytes.Contains(stdout.data[start:], []byte("=== RUN   "+helper+"\n"))
 	r.mu.Unlock()
@@ -70,7 +76,7 @@ func (r *Recorder) run(ctx context.Context, executable, helper string, wantExit 
 		// helper passed validHelper, so it holds only ASCII letters, digits and _.
 		return r.runFailure("embargotest: helper " + helper + " did not run")
 	}
-	if code := cmd.ProcessState.ExitCode(); code != wantExit {
+	if code != wantExit {
 		// An exit code is a number chosen by the child; it cannot carry output.
 		return r.runFailure("embargotest: child exited with code " + strconv.Itoa(code) + ", want " + strconv.Itoa(wantExit))
 	}

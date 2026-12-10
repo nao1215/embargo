@@ -170,7 +170,9 @@ func New(tb testing.TB, opts ...Option) *Recorder {
 func (r *Recorder) Canary() []byte { return append([]byte(nil), r.policy.canary...) }
 
 // Writer returns the named stream; repeated calls append to the same capture.
-// Names must have 1 through 128 bytes. Writes after Check and truncated output
+// Names must have 1 through 128 bytes. Failure messages print a name only when
+// it has at most 64 bytes of ASCII letters, digits and _ . / : -, so prefer
+// names such as app.log or payment/audit over "payment service". Writes after Check and truncated output
 // cause a sticky failure. Excess output is discarded while writes still drain.
 func (r *Recorder) Writer(name string) io.Writer {
 	r.mu.Lock()
@@ -225,7 +227,9 @@ func (r *Recorder) capture(s *stream, p []byte) int {
 }
 
 // Expect registers a synchronous, terminating validator for a copy of a sink's
-// bytes. Panics fail without printing the panic value. Join producers first;
+// bytes. Check names the sink of a validator that fails and, separately, an
+// expectation whose sink no Writer, HTTP or Run created, which is usually a
+// typo. Panics fail without printing the panic value. Join producers first;
 // validators must not call back into or write to this Recorder.
 func (r *Recorder) Expect(name string, validate func([]byte) bool) {
 	r.mu.Lock()
@@ -243,10 +247,11 @@ func (r *Recorder) Expect(name string, validate func([]byte) bool) {
 
 // Check scans every capture for the canary and non-allowed detector findings, then evaluates expectations.
 // It never waits for producers. Missing sinks, no expectations, incomplete runs,
-// truncation and failed validators report fixed test errors and return false.
-// A leak names the sinks and, for findings, their kinds, such as
-// "sensitive data appeared in captured output: app.log (email)"; captured
-// bytes never appear. A sink name that is longer than 64 bytes, uses bytes
+// truncation and failed validators report fixed test errors naming the cause
+// and return false. A leak names the sinks and, for findings, their kinds and
+// the 1-based line and byte column of up to three findings per kind, such as
+// "sensitive data appeared in captured output: app.log (email at line 3
+// column 6)"; the canary is located the same way. Captured bytes never appear. A sink name that is longer than 64 bytes, uses bytes
 // other than ASCII letters, digits and _ . / : -, or has a finding or the
 // canary of its own is written as "a sink with an unprintable name".
 func (r *Recorder) Check() bool {

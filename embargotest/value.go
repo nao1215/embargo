@@ -20,7 +20,7 @@ const (
 	valueSlogJSON = "slog/json"
 )
 
-// CheckValue exercises a constructed canary value through fmt, JSON, XML, TextMarshaler, templates, slog and wrapped errors. Reports identify the leaking path without printing the value.
+// CheckValue exercises a constructed canary value through fmt, JSON, XML, TextMarshaler, templates, slog and wrapped errors. Reports identify the leaking path without printing the value. Each path's output is searched for the canary and, except on the fmt/unexported paths that print internal pointers, scanned with the default detectors that New uses, so a type that cannot hold the canary, such as a card number that accepts only digits, still fails as "value leaked through fmt/%v (pan)" when it prints what it holds.
 //
 // Direct fmt checks use %v, %+v, %#v, %s, %q and %x; an unexported-field check uses the three v forms, where fmt bypasses output methods. The value is also placed in an exported struct field and written through JSON, slog and fmt %v and %+v, as a logged request or record would hold it; these paths are named field/. When the constructed value is a non-nil pointer, the value it points to goes through every path as well, named pointee/, because a copy of that value, such as a struct field or a direct log argument, does not have the pointer method set. A mask defined only on pointer receivers therefore fails. Missing TextMarshaler, serializer errors and panics fail because an unsupported path provides no evidence of safe output.
 //
