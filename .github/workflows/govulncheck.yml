@@ -41,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - go: "1.26.11"
+          - go: "1.26.12"
             stdlib: fail
             module: .
           - go: "stable"
@@ -54,37 +54,37 @@ jobs:
           - go: "stable"
             stdlib: fail
             module: tests
-          - go: "1.26.11"
+          - go: "1.26.12"
             stdlib: fail
             module: adapters/zap
           - go: "stable"
             stdlib: fail
             module: adapters/zap
-          - go: "1.26.11"
+          - go: "1.26.12"
             stdlib: fail
             module: adapters/zerolog
           - go: "stable"
             stdlib: fail
             module: adapters/zerolog
-          - go: "1.26.11"
+          - go: "1.26.12"
             stdlib: fail
             module: adapters/logrus
           - go: "stable"
             stdlib: fail
             module: adapters/logrus
-          - go: "1.26.11"
+          - go: "1.26.12"
             stdlib: fail
             module: adapters/grpc
           - go: "stable"
             stdlib: fail
             module: adapters/grpc
-          - go: "1.26.11"
+          - go: "1.26.12"
             stdlib: fail
             module: adapters/otel
           - go: "stable"
             stdlib: fail
             module: adapters/otel
-          - go: "1.26.11"
+          - go: "1.26.12"
             stdlib: fail
             module: adapters/sentry
           - go: "stable"

@@ -31,13 +31,13 @@ jobs:
           path: |
             ~/.cache/golangci-lint
             ~/.cache/go-build
-          key: reviewdog-linux-go1.26.11-lint2.15.0-${{ hashFiles('go.mod', '.golangci.yml', '**/*.go') }}
-          restore-keys: reviewdog-linux-go1.26.11-lint2.15.0-
+          key: reviewdog-linux-go1.26.12-lint2.15.0-${{ hashFiles('go.mod', '.golangci.yml', '**/*.go') }}
+          restore-keys: reviewdog-linux-go1.26.12-lint2.15.0-
       - name: golangci-lint
         uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2.10.2
         with:
           cache: false
-          go_version: "1.26.11"
+          go_version: "1.26.12"
           golangci_lint_version: v2.15.0
           golangci_lint_flags: "--timeout 10m"
           reporter: github-pr-review

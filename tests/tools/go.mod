@@ -1,6 +1,6 @@
 module github.com/nao1215/embargo/tests/tools
 
-go 1.26.11
+go 1.26.12
 
 tool golang.org/x/perf/cmd/benchstat
 

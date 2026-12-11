@@ -5,7 +5,7 @@ description: Install the embargo library, its logger adapters and the embargo co
 
 ## Library
 
-Go 1.26.11 or later. The root module has no requirements outside the standard library, and `embargotest` is part of it.
+Go 1.26.12 or later. The root module has no requirements outside the standard library, and `embargotest` is part of it.
 
 ```sh
 go get github.com/nao1215/embargo@v0.23.0

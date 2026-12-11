@@ -1,6 +1,6 @@
 # Test-only tools
 
-All modules require Go 1.26.11. The root library remains dependency-free; external test tools and compatibility SDKs stay in this module. The optional logger adapters each have their own module. This test module uses rapid v1.3.0 for generation and automatic shrinking; `golang.org/x/crypto/sha3` supplies an independent Keccak oracle for EIP-55.
+All modules require Go 1.26.12. The root library remains dependency-free; external test tools and compatibility SDKs stay in this module. The optional logger adapters each have their own module. This test module uses rapid v1.3.0 for generation and automatic shrinking; `golang.org/x/crypto/sha3` supplies an independent Keccak oracle for EIP-55.
 
 Run `go test ./... -rapid.checks=100` here, or increase `-rapid.checks` for exploration. On failure rapid prints a replay seed and stores a minimized case under `testdata/rapid/`; promote useful failures to named regression tests in the root. The local sanity check deliberately asserted that every integer in [0,100000] was below 7 and shrank to 7; that failing test is not committed.
 

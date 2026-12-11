@@ -38,7 +38,7 @@ Documentation: https://nao1215.github.io/embargo/
 
 ## Quick start
 
-Requires Go 1.26.11 or later.
+Requires Go 1.26.12 or later.
 
 ```sh
 go get github.com/nao1215/embargo@v0.23.0
