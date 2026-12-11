@@ -83,7 +83,7 @@ def runtime_modules(env):
 
 
 def measure():
-    env = dict(os.environ, GOMAXPROCS="1", GOTOOLCHAIN="go1.26.11")
+    env = dict(os.environ, GOMAXPROCS="1", GOTOOLCHAIN="go1.26.12")
     subprocess.run(["go", "-C", "tests", "test", "-run", "^Test(Comparison(Correctness|OtherLibraries|Scenarios|MaskerAdapters)|LeakScenarios)$", "-count=1", "."], cwd=ROOT, env=dict(env, UPDATE_DOCS="1"), check=True)
     raw = "".join(subprocess.check_output(COMMAND, cwd=ROOT, env=round_env(env, i), text=True) for i in range(ROUNDS))
     (DOC / "comparison.raw.txt").write_text(raw, encoding="utf-8")
@@ -109,7 +109,7 @@ def measure():
         "benchmarks": parse(raw),
         "scenarios_sha256": hashlib.sha256((DOC/"comparison-scenarios.json").read_bytes()).hexdigest(),
         "date": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
-        "command": str(ROUNDS) + " rounds of GOMAXPROCS=1 GOTOOLCHAIN=go1.26.11 " + shlex.join(COMMAND) + ", with EMBARGO_COMPARISON_REVERSE=1 on every other round",
+        "command": str(ROUNDS) + " rounds of GOMAXPROCS=1 GOTOOLCHAIN=go1.26.12 " + shlex.join(COMMAND) + ", with EMBARGO_COMPARISON_REVERSE=1 on every other round",
         "go": subprocess.check_output(["go", "version"], env=env, text=True).strip(),
         "source_sha256": source_hash(),
         "full_source_sha256": full_source_hash(),
