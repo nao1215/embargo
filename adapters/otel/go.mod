@@ -1,6 +1,6 @@
 module github.com/nao1215/embargo/adapters/otel
 
-go 1.26.11
+go 1.26.12
 
 replace github.com/nao1215/embargo => ../..
 

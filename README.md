@@ -38,7 +38,7 @@ Documentation: https://nao1215.github.io/embargo/
 
 ## Quick start
 
-Requires Go 1.26.11 or later.
+Requires Go 1.26.12 or later.
 
 ```sh
 go get github.com/nao1215/embargo@v0.23.0
@@ -273,7 +273,7 @@ Coverage 99.4% · mutation score 89.18% · 13 fuzz targets, 2208636 executions.
 ## Benchmarks
 
 <!-- speed-summary:start -->
-On the same five JSON slog events, embargo is 1.08 to 1.54 times faster than go-masker given the same email and card rules, and embargo's default scanner is 1.99 to 5.94 times faster than pii-shield's default policy. [Time per event](doc/comparison.md#time-and-allocations)
+On the same five JSON slog events, embargo is 1.13 to 1.57 times faster than go-masker given the same email and card rules, and embargo's default scanner is 1.95 to 5.99 times faster than pii-shield's default policy. [Time per event](doc/comparison.md#time-and-allocations)
 <!-- speed-summary:end -->
 
 <!-- benchmarks:start -->

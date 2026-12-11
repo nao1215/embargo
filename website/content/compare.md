@@ -27,12 +27,12 @@ The last row is a URL query that a redirect sends to the browser. No logging lib
 ## Speed
 
 <!-- speed-summary:start -->
-On the same five JSON slog events, embargo is 1.08 to 1.54 times faster than go-masker given the same email and card rules, and embargo's default scanner is 1.99 to 5.94 times faster than pii-shield's default policy. [Time per event](doc/comparison.md#time-and-allocations)
+On the same five JSON slog events, embargo is 1.13 to 1.57 times faster than go-masker given the same email and card rules, and embargo's default scanner is 1.95 to 5.99 times faster than pii-shield's default policy. [Time per event](doc/comparison.md#time-and-allocations)
 <!-- speed-summary:end -->
 
 ![Time per log event](doc/images/log-event-time.svg)
 
-Each library is the newest release that builds with embargo's minimum Go 1.26.11, and the timed rules match where both sides have them. [Configurations, medians and allocations](doc/comparison.md#time-and-allocations) · [Per-detector benchmarks](doc/benchmarks.md)
+Each library is the newest release that builds with embargo's minimum Go 1.26.12, and the timed rules match where both sides have them. [Configurations, medians and allocations](doc/comparison.md#time-and-allocations) · [Per-detector benchmarks](doc/benchmarks.md)
 
 ## Where a logging policy stops
 

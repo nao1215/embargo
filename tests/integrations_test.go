@@ -1654,7 +1654,7 @@ func checkGRPCBoundaryHooks(t *testing.T, rows [][]string) {
 		t.Fatal(err)
 	}
 	directory := t.TempDir()
-	module := fmt.Sprintf("module grpchooks\n\ngo 1.26.11\nrequire (\ngithub.com/nao1215/embargo %s\ngithub.com/nao1215/embargo/adapters/grpc %s\n)\nreplace github.com/nao1215/embargo => %q\nreplace github.com/nao1215/embargo/adapters/grpc => %q\n", strings.TrimSpace(string(version)), strings.TrimSpace(string(version)), filepath.ToSlash(root), filepath.ToSlash(filepath.Join(root, "adapters", "grpc")))
+	module := fmt.Sprintf("module grpchooks\n\ngo 1.26.12\nrequire (\ngithub.com/nao1215/embargo %s\ngithub.com/nao1215/embargo/adapters/grpc %s\n)\nreplace github.com/nao1215/embargo => %q\nreplace github.com/nao1215/embargo/adapters/grpc => %q\n", strings.TrimSpace(string(version)), strings.TrimSpace(string(version)), filepath.ToSlash(root), filepath.ToSlash(filepath.Join(root, "adapters", "grpc")))
 	if writeErr := os.WriteFile(filepath.Join(directory, "go.mod"), []byte(module), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}

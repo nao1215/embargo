@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Go 1.26.12 is the minimum in every module (was 1.26.11). Go 1.26.12 fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, which govulncheck finds reachable from the adapter modules; 1.26.11 still carries them.
+
 ## [0.23.0] - 2026-12-10
 
 ### Changed
