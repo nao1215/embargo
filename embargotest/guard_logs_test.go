@@ -50,6 +50,33 @@ func TestGuardLogsSettleByResult(t *testing.T) {
 	}
 }
 
+// testing writes a message line by line, so a parallel test can print between
+// two lines of it; === NAME then returns to the interrupted message.
+func TestGuardLogsResumeInterruptedMessage(t *testing.T) {
+	t.Parallel()
+	var logs guardLogs
+	logs.frame(guardFrameStart, "TestA")
+	logs.line([]byte("    a.go:1: first line\n"), 0, 10)
+	logs.frame(guardFrameName, "  TestB")
+	logs.line([]byte("    b.go:1: other test\n"), 10, 20)
+	logs.line([]byte("direct output\n"), 20, 30)
+	logs.frame(guardFrameDone, "TestB")
+	logs.line([]byte("        not after a name frame\n"), 30, 40)
+	logs.frame(guardFrameName, "  TestA")
+	logs.line([]byte("        second line\n"), 40, 50)
+	logs.frame(guardFrameDone, "TestA")
+	logs.frame(guardFrameStart, "TestA")
+	logs.line([]byte("        a new run has no message yet\n"), 50, 60)
+	logs.frame(guardFrameDone, "TestA")
+	logs.frame(guardFrameName, "  TestC")
+	logs.line([]byte("        no message was interrupted\n"), 60, 70)
+	logs.frame(guardFrameDone, "TestC")
+	want := []guardRange{{10, 20}, {0, 10}, {40, 50}}
+	if !slices.Equal(logs.hidden, want) || len(logs.pending) != 0 || len(logs.interrupted) != 0 {
+		t.Fatalf("hidden %v, pending %v, interrupted %v, want %v", logs.hidden, logs.pending, logs.interrupted, want)
+	}
+}
+
 func TestGuardHide(t *testing.T) {
 	t.Parallel()
 	data := []byte("keep\n    a.go:1: hide\n    a.go:2: leak\nend")
