@@ -12,6 +12,9 @@ import (
 type guardLogs struct {
 	// pending holds the stdout ranges of log lines per running test.
 	pending map[string][]guardRange
+	// interrupted names the tests whose last line was a log line when a frame
+	// moved the output to another test.
+	interrupted map[string]bool
 	// current is the test whose output follows, from the last frame naming one.
 	current string
 	// hidden holds the ranges of tests that passed or were skipped.
@@ -53,17 +56,29 @@ func guardLogHeader(line []byte) bool {
 }
 
 // frame updates the current test and settles the log lines of a test that
-// ended: hidden when it passed or was skipped, kept when it failed.
+// ended: hidden when it passed or was skipped, kept when it failed. testing
+// writes a message line by line, so a parallel test can print between two
+// lines of it; === NAME then resumes the interrupted message.
 func (l *guardLogs) frame(op guardFrameOp, name string) {
+	if l.continued {
+		if l.interrupted == nil {
+			l.interrupted = map[string]bool{}
+		}
+		l.interrupted[l.current] = true
+	}
 	l.continued = false
 	switch op {
 	case guardFrameStart, guardFrameName:
 		l.current = strings.TrimSpace(name)
+		l.continued = op == guardFrameName && l.interrupted[l.current]
+		delete(l.interrupted, l.current)
 	case guardFrameDone:
 		l.hidden = append(l.hidden, l.pending[name]...)
 		delete(l.pending, name)
+		delete(l.interrupted, name)
 	case guardFrameFail:
 		delete(l.pending, name)
+		delete(l.interrupted, name)
 	case guardNoFrame, guardFrameStop:
 	}
 }
