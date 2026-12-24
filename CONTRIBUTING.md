@@ -84,24 +84,9 @@ When adding a new detector:
 3. Add tests in `internal/detect/*_test.go`
 4. Update the README with the new detector documentation
 
-## Using AI Assistants (LLMs)
+## AI assistants
 
-We actively encourage the use of AI coding assistants to improve productivity and code quality. Tools like Claude Code, GitHub Copilot, and Cursor are welcome for:
-
-- Writing boilerplate code
-- Generating tests for failure paths
-- Improving documentation
-- Refactoring existing code
-- Finding potential bugs
-- Suggesting performance optimizations
-- Translating documentation
-
-### Guidelines for AI-Assisted Development
-
-1. Review all generated code: Always review and understand AI-generated code before committing
-2. Maintain consistency: Ensure AI-generated code follows our coding standards in CLAUDE.md
-3. Test thoroughly: AI-generated code must pass all tests and linting (`make test` and `make lint`)
-4. Use project configuration: We provide `CLAUDE.md` to help AI assistants understand our project standards
+You may use an LLM to write a contribution. Do not add a `Co-authored-by:` trailer or a "Generated with" line for an AI tool. A pull request that has one is closed, because it shows this file was not read.
 
 ## Creating Pull Requests
 
