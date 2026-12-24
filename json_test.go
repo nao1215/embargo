@@ -439,6 +439,7 @@ func BenchmarkAdversarialScaling(b *testing.B) {
 				}
 			})
 			b.Run(fmt.Sprintf("MaskJSON/%s/%d", pattern, size), func(b *testing.B) {
+				//nolint:errchkjson // Keep marshal errors explicit under errcheck if serialized types evolve.
 				document, err := json.Marshal(string(data))
 				if err != nil {
 					b.Fatal(err)

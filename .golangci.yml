@@ -329,6 +329,11 @@ linters:
     # Example functions may ignore errors; tests/contracts/policy_test.go
     # enforces the function boundary inside these files (including closures).
     rules:
+    # doc/comparison.json pins the hash of the comparison benchmarks, so an
+    # edit there means measuring every library again.
+    - path: '(^|/)comparison_test\.go$'
+      linters: [errchkjson]
+      source: '^\s*(encoded|data), err := json\.Marshal\(value\)$'
     - path: '(^|/)([a-z_]+_)?example(_[a-z_]+)?_test\.go$'
       linters: [errcheck]
       text: 'Error return value of .fmt\.(Print|Fprint)(f|ln)?. is not checked'

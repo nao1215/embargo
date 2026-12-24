@@ -490,10 +490,7 @@ func TestSecretProperties(t *testing.T) {
 		flags := rapid.SampledFrom([]string{"", "+", "#", "-", " ", "0", "+#020.12", "-# 30.4"}).Draw(t, "flags")
 		needles := make([]string, 0, 11)
 		needles = append(needles, text, hex.EncodeToString(raw), strings.ToUpper(hex.EncodeToString(raw)), base64.StdEncoding.EncodeToString(raw), fmt.Sprintf("%v", raw), string(array[:]), hex.EncodeToString(array[:]), strings.ToUpper(hex.EncodeToString(array[:])), base64.StdEncoding.EncodeToString(array[:]), fmt.Sprintf("%v", array))
-		escaped, err := json.Marshal(text)
-		if err != nil {
-			t.Fatal("fixture encoding failed")
-		}
+		escaped, _ := json.Marshal(text) //nolint:errcheck // A string or a string map always encodes.
 		needles = append(needles, string(escaped[1:len(escaped)-1]))
 		check := func(output string) {
 			for _, needle := range needles {
@@ -784,10 +781,7 @@ func TestSigningAcceptance(t *testing.T) {
 			var request struct {
 				Seed embargo.Input[string] `json:"seed"`
 			}
-			input, err := json.Marshal(map[string]string{"seed": string(r.Canary())})
-			if err != nil {
-				t.Fatal("fixture encoding failed")
-			}
+			input, _ := json.Marshal(map[string]string{"seed": string(r.Canary())}) //nolint:errcheck // A string or a string map always encodes.
 			if err := json.Unmarshal(input, &request); err != nil {
 				t.Fatal("input decode failed")
 			}
@@ -1316,10 +1310,7 @@ func TestFreeTextHooksProperty(t *testing.T) {
 		secret := "opaqueHookFixture" + strconv.Itoa(rapid.IntRange(1, 999999).Draw(rt, "secret")) + "Tail"
 		key := rapid.SampledFrom([]string{"password", "token", "access_token", "DB_PASSWORD", "x-api-key", "Private-Token"}).Draw(rt, "key")
 		header := http.Header{freeTextAuthorizationHeader: {"Bearer " + secret, "Basic " + secret}, key: {secret}}
-		body, err := json.Marshal(map[string]string{key: secret})
-		if err != nil {
-			rt.Fatal(err)
-		}
+		body, _ := json.Marshal(map[string]string{key: secret}) //nolint:errcheck // A string or a string map always encodes.
 		address := "::ffff:203.0.113." + strconv.Itoa(rapid.IntRange(1, 254).Draw(rt, "octet"))
 		for _, input := range []string{fmt.Sprintf("headers=%v", header), fmt.Sprintf("headers=%#v", header), fmt.Sprintf("body=%q", body), strconv.Quote(strconv.Quote(string(body))), key + "=[REDACTED]" + secret, "[" + address + "]:51234"} {
 			check := func(name string, raw []byte) {

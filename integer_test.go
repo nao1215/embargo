@@ -101,6 +101,7 @@ func TestMaskJSONExponentStringWhitespace(t *testing.T) {
 	for _, value := range []string{exponentWhitespaceString, "1e0 ", "-1E+00\t", "0e-00\r\n"} {
 		t.Run(strconv.Quote(value), func(t *testing.T) {
 			t.Parallel()
+			//nolint:errchkjson // Keep marshal errors explicit under errcheck if serialized types evolve.
 			input, err := json.Marshal(map[string]string{budgetPublicKey: value})
 			if err != nil {
 				t.Fatal(err)

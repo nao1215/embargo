@@ -30,8 +30,8 @@ Each link opens the test that checks the output.
 | [zap JSON core](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L173-L179) | `{"level":"info","msg":"event","token":"[REDACTED]"}` |
 | [zerolog JSON](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L180-L184) | `{"level":"info","token":"[REDACTED]","message":"event"}` |
 | [logrus JSON](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L185-L191) | `{"level":"info","msg":"event","token":"[REDACTED]"}` |
-| [OTel SDK](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L990-L1078) | `{"Key":"key","Value":{"Type":"STRING","Value":"[REDACTED]"}}` |
-| [Sentry](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L652-L737) | `"signing":{"key":"[REDACTED]"}` |
+| [OTel SDK](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L984-L1072) | `{"Key":"key","Value":{"Type":"STRING","Value":"[REDACTED]"}}` |
+| [Sentry](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L649-L734) | `"signing":{"key":"[REDACTED]"}` |
 | [HTTP](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L232-L254) | `[REDACTED]` |
 | [Child panic](https://github.com/nao1215/embargo/blob/main/tests/integrations_test.go#L256-L266) | `panic: [REDACTED]` |
 <!-- tested-outputs:end -->

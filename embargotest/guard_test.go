@@ -435,6 +435,7 @@ func TestQuintGuardReplay(t *testing.T) {
 			if last.Phase != 2 {
 				return
 			} // Finite trace ended before the child exited.
+			//nolint:errchkjson // Keep marshal errors explicit under errcheck if serialized types evolve.
 			raw, err := json.Marshal(trace)
 			if err != nil {
 				t.Fatal(err)

@@ -743,10 +743,7 @@ func TestMaskIdempotentAllKinds(t *testing.T) {
 				if again := embargo.Mask(masked, scanner.ScanString(masked)); masked != again {
 					t.Fatalf("%s: %q -> %q -> %q", kind, text, masked, again)
 				}
-				document, err := json.Marshal(text)
-				if err != nil {
-					t.Fatal(err)
-				}
+				document, _ := json.Marshal(text) //nolint:errcheck // A string or a string map always encodes.
 				first, err := scanner.MaskJSON(document)
 				if err != nil {
 					t.Fatal(err)
@@ -1093,10 +1090,7 @@ func TestNumericLookingStringGrammar(t *testing.T) {
 		exponent := strconv.Itoa(rapid.IntRange(0, 4).Draw(rt, "exponent"))
 		space := rapid.SampledFrom([]string{"", " ", "  ", "\t", "\r\n"}).Draw(rt, "trailing whitespace")
 		value := sign + zeros + integer + exp + expSign + expZeros + exponent + space
-		input, err := json.Marshal(map[string]string{"number": value})
-		if err != nil {
-			rt.Fatal(err)
-		}
+		input, _ := json.Marshal(map[string]string{"number": value}) //nolint:errcheck // A string or a string map always encodes.
 		masked, err := scanner.MaskJSON(input)
 		if err != nil || !bytes.Equal(masked, input) {
 			rt.Fatalf("numeric-looking string changed: %s => %s (%v)", input, masked, err)

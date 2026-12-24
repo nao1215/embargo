@@ -38,7 +38,7 @@ jobs:
         with:
           cache: false
           go_version: "1.26.12"
-          golangci_lint_version: v2.15.0
+          golangci_lint_version: v2.16.0
           golangci_lint_flags: "--timeout 10m"
           reporter: github-pr-review
           level: warning
