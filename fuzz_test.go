@@ -493,6 +493,7 @@ func FuzzAdversarialBudgets(f *testing.F) {
 			t.Skip()
 		}
 		text := strings.Repeat(pattern, int(repeat)+1)
+		//nolint:errchkjson // Keep marshal errors explicit under errcheck if serialized types evolve.
 		document, err := json.Marshal(map[string]string{budgetPublicKey: text})
 		if err != nil {
 			t.Fatal(err)
@@ -533,6 +534,7 @@ func FuzzCredentialGrammar(f *testing.F) {
 			t.Skip()
 		}
 		// JSON quoting preserves a valid assignment while fuzz changes its payload.
+		//nolint:errchkjson // Keep marshal errors explicit under errcheck if serialized types evolve.
 		raw, err := json.Marshal(value)
 		if err != nil {
 			t.Fatal(err)
