@@ -19,7 +19,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: tests/go.sum
-      - uses: nao1215/setup-gomagi@9477e2d6387b7f41b36c6ec184284d5c1b5a9676 # v0.1.0
+      - uses: nao1215/setup-gomagi@f5db839d04e988218eaf23a80469941bf6ed67cc # v0.2.0
       # --matrix lists, per package, the mutants each test kills and the ones
       # no other test kills, which attributes kills to assertion techniques.
       - run: make mutation MUTATION_FLAGS=--matrix > mutation.txt 2>&1

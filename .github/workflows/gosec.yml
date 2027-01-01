@@ -23,6 +23,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: securego/gosec@e7685000124dacf6157870177d17bae6b10e4359 # v2.30.0 post-release action image fix
+      - uses: securego/gosec@c86fdfeb2a5213665d482b0debe0b44d586a8903 # v2.30.0 post-release action image fix
         with:
           args: '-tests ./${{ matrix.module }}/...'
