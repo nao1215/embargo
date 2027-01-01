@@ -1,1 +1,1 @@
-{"name":"embargo-lifecycle-models","private":true,"version":"0.0.0","devDependencies":{"@informalsystems/quint":"0.35.0"},"overrides":{"cross-spawn":"^7.1.2","tar":"^8.1.7"}}
+{"name":"embargo-lifecycle-models","private":true,"version":"0.0.0","devDependencies":{"@informalsystems/quint":"0.35.1"},"overrides":{"cross-spawn":"^7.1.2","tar":"^8.1.7"}}
